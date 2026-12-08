@@ -21,6 +21,10 @@ interface Props {
   assistantModel?: string;
   notify: Notify;
   onGenerate: () => void;
+  /** hide the current image from the stage (library copy stays) */
+  onClearStage: () => void;
+  /** whether the stage has an image to hide */
+  hasCurrent: boolean;
   generating: boolean;
   canGenerate: boolean;
   /** bumped by the app after each generation so the recent list refreshes */
@@ -42,6 +46,8 @@ export default function PromptPanel({
   assistantModel,
   notify,
   onGenerate,
+  onClearStage,
+  hasCurrent,
   generating,
   canGenerate,
   recentTick,
@@ -277,6 +283,19 @@ export default function PromptPanel({
         </button>
 
         <div className="row" style={{ marginTop: 10 }}>
+          <button
+            className="btn btn-small btn-ghost"
+            disabled={!template.trim() && !hasCurrent}
+            title="Clear the editor and hide the current image (the image stays in your library)"
+            onClick={() => {
+              if (!window.confirm('Clear the prompt and the current image?')) return;
+              onTemplateChange('');
+              onClearStage();
+              notify('Prompt and image cleared');
+            }}
+          >
+            ✕ Clear
+          </button>
           <label className="check">
             <input type="checkbox" checked={showResolved} onChange={(e) => setShowResolved(e.target.checked)} />
             Preview filled-in prompt

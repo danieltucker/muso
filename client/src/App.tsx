@@ -441,6 +441,8 @@ export default function App() {
                     assistantModel={health?.assistantModel}
                     notify={notify}
                     onGenerate={generate}
+                    onClearStage={() => setCurrent(null)}
+                    hasCurrent={Boolean(current)}
                     generating={generating}
                     canGenerate={Boolean(params) && Boolean(template.trim())}
                     recentTick={recentTick}
