@@ -5,11 +5,12 @@ import type { HistoryEntry } from '../types';
 interface Props {
   history: HistoryEntry[];
   onToggleSave: (entry: HistoryEntry) => void;
+  onUsePrompt: (entry: HistoryEntry) => void;
   onUseAsReference: (entry: HistoryEntry) => void;
   onDelete: (id: string) => void;
 }
 
-export default function GalleryView({ history, onToggleSave, onUseAsReference, onDelete }: Props) {
+export default function GalleryView({ history, onToggleSave, onUsePrompt, onUseAsReference, onDelete }: Props) {
   const [filter, setFilter] = useState<'all' | 'saved'>('all');
   const [lightbox, setLightbox] = useState<HistoryEntry | null>(null);
 
@@ -21,6 +22,16 @@ export default function GalleryView({ history, onToggleSave, onUseAsReference, o
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setLightbox(null);
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
+  }, [lightbox]);
+
+  // Lock body scrolling while the lightbox is open.
+  useEffect(() => {
+    if (!lightbox) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previous;
+    };
   }, [lightbox]);
 
   // Keep the lightbox in sync when the entry's saved flag toggles.
@@ -119,6 +130,9 @@ export default function GalleryView({ history, onToggleSave, onUseAsReference, o
         <div className="lightbox" onClick={() => setLightbox(null)}>
           <div className="lightbox-inner" onClick={(e) => e.stopPropagation()}>
             <img src={lightboxEntry.images[0].url} alt="" />
+            {(lightboxEntry.template || lightboxEntry.prompt) && (
+              <pre className="lightbox-prompt">{lightboxEntry.template || lightboxEntry.prompt}</pre>
+            )}
             <div className="lightbox-meta">
               <span>
                 {shortModel(lightboxEntry.model)}
@@ -128,6 +142,16 @@ export default function GalleryView({ history, onToggleSave, onUseAsReference, o
               <div className="row">
                 <button className="btn btn-small" onClick={() => onToggleSave(lightboxEntry)}>
                   {lightboxEntry.saved ? '★ Saved' : '☆ Save'}
+                </button>
+                <button
+                  className="btn btn-small"
+                  onClick={() => {
+                    onUsePrompt(lightboxEntry);
+                    setLightbox(null);
+                  }}
+                  title="Load this prompt into the editor"
+                >
+                  Use prompt
                 </button>
                 <a className="btn btn-small" href={lightboxEntry.images[0].url} download={lightboxEntry.images[0].file}>
                   Download

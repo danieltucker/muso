@@ -173,7 +173,18 @@ export const store = {
   addHistory(entry) {
     const history = this.listHistory();
     history.unshift({ ...entry, saved: Boolean(entry.saved) });
-    writeJSON(FILES.history, history.slice(0, HISTORY_LIMIT));
+    const kept = history.slice(0, HISTORY_LIMIT);
+    // Remove image files belonging to entries that fall off the end.
+    for (const dropped of history.slice(HISTORY_LIMIT)) {
+      for (const file of dropped.images || []) {
+        try {
+          fs.unlinkSync(path.join(GENERATED_DIR, path.basename(file.file)));
+        } catch {
+          // already gone — fine
+        }
+      }
+    }
+    writeJSON(FILES.history, kept);
     return entry;
   },
 

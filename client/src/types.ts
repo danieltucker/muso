@@ -54,6 +54,8 @@ export interface HistoryEntry {
   createdAt: string;
   model: string;
   prompt: string;
+  /** the unresolved template (with {{variables}}), when available */
+  template?: string;
   params: GenParams;
   images: HistoryFile[];
   cost: number | null;

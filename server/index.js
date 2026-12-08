@@ -48,7 +48,7 @@ app.get('/api/health', (req, res) => {
 app.post(
   '/api/generate',
   wrap(async (req, res) => {
-    const { prompt, images = [], params = {} } = req.body || {};
+    const { prompt, template, images = [], params = {} } = req.body || {};
 
     if (!prompt || !String(prompt).trim()) throw new ApiError(400, 'Prompt is empty — write something first.');
     if (images.length > 14) throw new ApiError(400, 'At most 14 reference images are supported.');
@@ -75,6 +75,7 @@ app.post(
       createdAt: new Date().toISOString(),
       model: openRouterConfig().imageModel,
       prompt: String(prompt),
+      template: String(template || ''),
       params,
       images: files,
       cost: result.cost,

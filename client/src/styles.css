@@ -49,6 +49,13 @@ button {
   cursor: pointer;
 }
 
+button:focus-visible,
+a:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 input,
 select,
 textarea {
@@ -1038,6 +1045,35 @@ mark.var-highlight-unknown {
   grid-template-columns: 1fr;
 }
 
+.gallery-tabs {
+  align-self: flex-start;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  padding: 6px;
+}
+
+.gallery-tabs .tab {
+  flex: none;
+  padding: 8px 16px;
+}
+
+.lightbox-prompt {
+  margin: 0;
+  padding: 10px 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--muted);
+  max-height: 160px;
+  overflow-y: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
 .gallery-star {
   position: absolute;
   top: 5px;
@@ -1236,5 +1272,19 @@ mark.var-highlight-unknown {
 
   .stage-image {
     max-height: 56vh;
+  }
+
+  /* Prevent iOS Safari from zooming the page when focusing small inputs. */
+  input,
+  select,
+  textarea,
+  .opt-row input {
+    font-size: 16px;
+  }
+
+  /* The highlight editor's two layers must stay metric-identical at 16px. */
+  .highlight-input,
+  .highlight-backdrop {
+    font-size: 16px;
   }
 }

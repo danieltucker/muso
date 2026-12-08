@@ -32,6 +32,7 @@ export const api = {
 
   generate: (body: {
     prompt: string;
+    template?: string;
     images: { mime: string; data: string }[];
     params: GenParams;
   }) => request<{ entry: HistoryEntry }>('/api/generate', { method: 'POST', body: JSON.stringify(body) }),

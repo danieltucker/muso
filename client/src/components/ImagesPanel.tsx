@@ -101,7 +101,12 @@ export default function ImagesPanel({ images, onImagesChange, notify }: Props) {
               ))}
             </div>
             <div className="row" style={{ marginTop: 10 }}>
-              <button className="btn btn-small btn-ghost btn-danger" onClick={() => onImagesChange([])}>
+              <button
+                className="btn btn-small btn-ghost btn-danger"
+                onClick={() => {
+                  if (window.confirm('Remove all reference images?')) onImagesChange([]);
+                }}
+              >
                 Clear all
               </button>
             </div>

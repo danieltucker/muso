@@ -257,7 +257,7 @@ export default function VariablesSection({
               <span className="var-type">{TYPE_LABELS[def.type]}</span>
               <span className="var-value">{valuePreview(def)}</span>
             </div>
-            {def.type === 'random' && lastRandom[def.name] && (
+            {(def.type === 'random' || (def.type === 'number' && def.randomizeNumber)) && lastRandom[def.name] && (
               <span className="var-used">last used: {lastRandom[def.name]}</span>
             )}
             {def.description && <span className="var-desc">{def.description}</span>}
@@ -460,7 +460,7 @@ export default function VariablesSection({
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && filteredSuggestions.length) {
                   const s = filteredSuggestions[0];
-                  openAdd({ type: s.type, builtin: s.builtin ?? '' });
+                  openAdd({ name: s.name, type: s.type, builtin: s.builtin ?? '' });
                 }
               }}
             />
@@ -473,7 +473,7 @@ export default function VariablesSection({
                     className="ac-item"
                     onMouseDown={(e) => {
                       e.preventDefault();
-                      openAdd({ type: s.type, builtin: s.builtin ?? '' });
+                      openAdd({ name: s.name, type: s.type, builtin: s.builtin ?? '' });
                     }}
                   >
                     <code>{`{{${s.name}}}`}</code>

@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { formatWhen, paramSummary, shortModel } from '../lib/format';
 import type { HistoryEntry } from '../types';
 
@@ -6,6 +7,7 @@ interface Props {
   generating: boolean;
   generatingModel: string;
   onToggleSave: (entry: HistoryEntry) => void;
+  onUsePrompt: (entry: HistoryEntry) => void;
   onUseAsReference: (entry: HistoryEntry) => void;
   onDelete: (id: string) => void;
 }
@@ -15,9 +17,16 @@ export default function Stage({
   generating,
   generatingModel,
   onToggleSave,
+  onUsePrompt,
   onUseAsReference,
   onDelete,
 }: Props) {
+  const [activeFile, setActiveFile] = useState(0);
+
+  useEffect(() => setActiveFile(0), [current?.id]);
+
+  const activeImage = current?.images[activeFile] || current?.images[0];
+
   return (
     <section className="stage-hero">
       {generating ? (
@@ -26,15 +35,20 @@ export default function Stage({
           <p>Generating with {shortModel(generatingModel)}…</p>
           <p className="muted">This usually takes 10–60 seconds.</p>
         </div>
-      ) : current && current.images[0] ? (
+      ) : current && activeImage ? (
         <>
-          <img className="stage-image" src={current.images[0].url} alt="Generated image" />
+          <img className="stage-image" src={activeImage.url} alt="Generated image" />
           {current.images.length > 1 && (
-            <div className="row" style={{ marginTop: 10 }}>
+            <div className="row stage-files">
               {current.images.map((file, i) => (
-                <a key={file.file} className="btn btn-small" href={file.url} download={file.file}>
-                  Image {i + 1} ⤓
-                </a>
+                <button
+                  key={file.file}
+                  className={`thumb-mini ${i === activeFile ? 'active' : ''}`}
+                  onClick={() => setActiveFile(i)}
+                  title={`Image ${i + 1}`}
+                >
+                  <img src={file.url} alt="" />
+                </button>
               ))}
             </div>
           )}
@@ -55,7 +69,10 @@ export default function Stage({
               >
                 {current.saved ? '★ Saved' : '☆ Save'}
               </button>
-              <a className="btn btn-small" href={current.images[0].url} download={current.images[0].file}>
+              <button className="btn btn-small" onClick={() => onUsePrompt(current)} title="Load this prompt into the editor">
+                Use prompt
+              </button>
+              <a className="btn btn-small" href={activeImage.url} download={activeImage.file}>
                 Download
               </a>
               <button

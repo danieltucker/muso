@@ -97,6 +97,7 @@ export default function App() {
       const prompt = applyImageMentions(substitute(template, map), images);
       const { entry } = await api.generate({
         prompt,
+        template,
         images: images.map(({ mime, data }) => ({ mime, data })),
         params,
       });
@@ -131,6 +132,7 @@ export default function App() {
 
   const deleteHistory = useCallback(
     async (id: string) => {
+      if (!window.confirm('Delete this image? The file will be removed permanently.')) return;
       try {
         await api.deleteHistory(id);
         setHistory((h) => h.filter((e) => e.id !== id));
@@ -138,6 +140,15 @@ export default function App() {
       } catch (e) {
         notify((e as Error).message, 'error');
       }
+    },
+    [notify]
+  );
+
+  const usePrompt = useCallback(
+    (entry: HistoryEntry) => {
+      setTemplate(entry.template || entry.prompt);
+      setTab('prompt');
+      notify('Prompt loaded into the editor');
     },
     [notify]
   );
@@ -247,18 +258,35 @@ export default function App() {
 
         <main className="stage-wrap">
           {isGallery ? (
-            <GalleryView
-              history={history}
-              onToggleSave={toggleSave}
-              onUseAsReference={useAsReference}
-              onDelete={deleteHistory}
-            />
+            <>
+              {!isMobile && (
+                <nav className="tabs gallery-tabs" aria-label="Main navigation">
+                  {TABS.map((t) => (
+                    <button
+                      key={t.id}
+                      className={`tab ${tab === t.id ? 'active' : ''}`}
+                      onClick={() => setTab(t.id)}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </nav>
+              )}
+              <GalleryView
+                history={history}
+                onToggleSave={toggleSave}
+                onUsePrompt={usePrompt}
+                onUseAsReference={useAsReference}
+                onDelete={deleteHistory}
+              />
+            </>
           ) : (
             <Stage
               current={current}
               generating={generating}
               generatingModel={health?.imageModel || ''}
               onToggleSave={toggleSave}
+              onUsePrompt={usePrompt}
               onUseAsReference={useAsReference}
               onDelete={deleteHistory}
             />
