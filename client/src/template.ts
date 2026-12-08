@@ -1,12 +1,23 @@
 // Prompt template variables: {{name}} placeholders substituted at generation time.
+// Uploaded images are referenced with @name mentions (distinct from variables).
 import type { SourceImage, VariableDef } from './types';
 
 const VAR_RE = /\{\{\s*([A-Za-z0-9_-]+)\s*\}\}/g;
+/** @name mentions — the leading character (if any) must not be a word character. */
+const MENTION_RE = /(^|[^\w])@([A-Za-z0-9][A-Za-z0-9_-]*)/g;
 
 export function extractVariables(template: string): string[] {
   const names: string[] = [];
   for (const match of String(template || '').matchAll(VAR_RE)) {
     names.push(match[1]);
+  }
+  return [...new Set(names)];
+}
+
+export function extractMentions(template: string): string[] {
+  const names: string[] = [];
+  for (const match of String(template || '').matchAll(MENTION_RE)) {
+    names.push(match[2]);
   }
   return [...new Set(names)];
 }
@@ -111,8 +122,9 @@ export function rollRandoms(defs: VariableDef[]): Record<string, string> {
 }
 
 /**
- * Rewrites {{imageToken}} mentions into "reference image N" and, when any are
- * used, prepends a manifest so the model can map numbers to the uploaded files.
+ * Rewrites image references into "reference image N" and, when any are used,
+ * prepends a manifest so the model can map numbers to the uploaded files.
+ * Supports both @name mentions (canonical) and legacy {{name}} tokens.
  */
 export function applyImageMentions(prompt: string, images: SourceImage[]): string {
   let used = false;
@@ -121,6 +133,12 @@ export function applyImageMentions(prompt: string, images: SourceImage[]): strin
     if (index === -1) return match;
     used = true;
     return `reference image ${index + 1}`;
+  });
+  out = out.replace(MENTION_RE, (match, lead: string, token: string) => {
+    const index = images.findIndex((im) => im.token === token);
+    if (index === -1) return match;
+    used = true;
+    return `${lead}reference image ${index + 1}`;
   });
   if (used) {
     const manifest = images.map((im, i) => `${i + 1}) ${im.name}`).join(', ');

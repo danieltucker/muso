@@ -43,7 +43,17 @@ export default function ImagesPanel({ images, onImagesChange, notify }: Props) {
             mime: processed.mime,
             data: processed.data,
           });
-          accepted.push({ ...processed, id: reference.id, token: reference.token, url: reference.url, persisted: true });
+          accepted.push({
+            ...processed,
+            id: reference.id,
+            token: reference.token,
+            url: reference.url,
+            persisted: true,
+            nsfw: reference.nsfw ?? null,
+          });
+          if (reference.nsfw) {
+            notify(`⚠ “${file.name}” was flagged as NSFW — review it in Admin or delete it.`, 'error');
+          }
         } catch {
           // server storage unavailable — keep it in memory for this session
           accepted.push(processed);
@@ -84,8 +94,7 @@ export default function ImagesPanel({ images, onImagesChange, notify }: Props) {
         >
           {busy ? 'Processing…' : 'Add reference images — click or drag & drop'}
           <div className="note" style={{ marginTop: 4 }}>
-            Up to 14. Reference one in your prompt as <code>{'{{token}}'}</code> — large photos are resized
-            automatically.
+            Up to 14. Large photos are resized automatically.
           </div>
         </div>
         <input
@@ -104,15 +113,20 @@ export default function ImagesPanel({ images, onImagesChange, notify }: Props) {
           <>
             <div className="thumb-grid">
               {images.map((img) => (
-                <div className="thumb" key={img.id} title={`${img.name} — reference it as {{${img.token}}}`}>
+                <div className="thumb" key={img.id} title={`${img.name} — reference it as @${img.token}`}>
                   <img src={img.url} alt={img.name} />
-                  <span className="thumb-token">{`{{${img.token}}}`}</span>
+                  {img.nsfw && <span className="nsfw-badge" title="Flagged as NSFW">⚠</span>}
+                  <span className="thumb-token">{`@${img.token}`}</span>
                   <button title="Remove" onClick={() => removeImage(img)}>
                     ✕
                   </button>
                 </div>
               ))}
             </div>
+            <p className="note" style={{ marginTop: 8 }}>
+              Reference an image in your prompt with <b>@token</b> — for example “take the face from{' '}
+              <code>@NDS-412</code> and …”.
+            </p>
             <div className="row" style={{ marginTop: 10 }}>
               <button
                 className="btn btn-small btn-ghost btn-danger"

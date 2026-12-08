@@ -14,15 +14,16 @@ Built to be used on your desktop **and your phone** from the same Wi-Fi network.
   behind “Get help with this prompt”): refine, expand or vary your prompt, and
   apply suggestions with one tap.
 - **Typed variables with autocomplete** — type `{{` in the editor to insert
-  variables or uploaded-image tokens. Variables can be text, dropdowns,
-  multi-selects, random picks, numbers (optionally randomized in a range) or
-  built-ins like today's date or the current season. A suggestion search helps
+  variables (text, dropdowns, multi-selects, random picks, numbers, or built-ins
+  like today's date), and `@` for uploaded images. A suggestion search helps
   you get started. Your working prompt is kept in localStorage — refreshing
   never loses it — and recently generated prompts are one tap away.
-- **Reference images in prompts** — every uploaded image gets a token
-  (`NDS-412.jpg` → `{{NDS-412}}`, shown in cyan). Write things like “take the
-  face from {{NDS-412}} and …” — at generation time the prompt gets a
-  reference-image manifest so the model knows which file you mean.
+- **Reference images in prompts** — every uploaded image gets a mention token
+  derived from its filename (`NDS-412.jpg` → `@NDS-412`), shown in cyan and
+  distinct from yellow `{{variables}}`. Type `@` in the editor for autocomplete.
+  Write things like “take the face from @NDS-412 and …” — at generation time the
+  prompt gets a reference-image manifest so the model knows which file you mean.
+  (Legacy `{{token}}` image references still resolve.)
 - **Source images** — add up to 14 reference images (click or drag & drop)
   right in the prompt tab; large phone photos are downscaled automatically.
   Reference images are **stored on the server**, so their `{{tokens}}` keep
@@ -34,16 +35,21 @@ Built to be used on your desktop **and your phone** from the same Wi-Fi network.
   variable snapshot, so loading a prompt restores the values it was saved with.
 - **Prompt library** — save, load, update and delete prompt templates; stored
   locally as JSON.
-- **Output parameters** — aspect ratio, resolution (up to 8K), quality, format,
-  background (incl. transparent), images-per-generation and seed. Only non-default
-  values are sent, so any model tolerates them. Settings persist.
+- **Output parameters** — aspect ratio, resolution (up to 8K), quality and seed.
+  Only non-default values are sent, so any model tolerates them. Settings persist.
+  Both models (image + designer) are configured in `.env` and shown here.
 - **Images library** — every generation lands in the Images tab: a searchable
   library with a sidebar of **categories and tags**, plus filters for resolution,
-  aspect ratio and format, and a ★ Saved filter. New generations are
-  **auto-tagged** by the assistant model (it looks at the image): tags, a
-  one-sentence description and a category, with per-image cost shown. Older
-  images can be backfilled with “✦ Tag older images”, and anything the model
-  judges to be adult content gets an **NSFW flag**.
+  aspect ratio and format (derived from the real image files), and a ★ Saved
+  filter. Facet counts narrow as you filter. New generations are **auto-tagged**
+  by the assistant model (it looks at the image): tags, a one-sentence
+  description and a category from the approved list, with per-image cost shown.
+  Older images can be backfilled with “✦ Tag older images”, and anything the
+  model judges to be adult content gets an **NSFW flag**.
+- **Admin panel** — optional, gated by `ADMIN_KEY` in `.env`: manage persisted
+  reference images (screen, re-screen, delete), edit the approved category list,
+  and review an **IP log with one-click banning**. Every uploaded reference
+  image is screened for NSFW content on upload; flagged uploads raise an alert.
 - **Phone-friendly** — responsive layout with bottom navigation, installable as a
   PWA (Add to Home Screen).
 
@@ -111,15 +117,15 @@ Renaming a variable updates every `{{placeholder}}` in your prompt automatically
 
 ### Image mentions
 
-Uploaded reference images get a token derived from their filename
-(`NDS-412.jpg` → `{{NDS-412}}`), highlighted in cyan and offered in the `{{`
-autocomplete. Use them to point at a specific image:
+Uploaded reference images get a mention token derived from their filename
+(`NDS-412.jpg` → `@NDS-412`), highlighted in cyan and offered in the `@`
+autocomplete. Variables stay `{{…}}` in yellow — the two never collide:
 
 ```
-Take the face from {{NDS-412}} and put it on a dog wearing {{outfit}}
+Take the face from @NDS-412 and put it on a dog wearing {{outfit}}
 ```
 
-At generation time each used token becomes “reference image N”, and a manifest
+At generation time each mention becomes “reference image N”, and a manifest
 listing the uploaded files is prepended so the model can map numbers to images.
 
 ### Per-prompt variables

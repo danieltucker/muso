@@ -6,7 +6,14 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 import { store, GENERATED_DIR, REFERENCES_DIR } from './lib/store.js';
-import { ApiError, openRouterConfig, generateImages, designPrompt, classifyImage } from './lib/openrouter.js';
+import {
+  ApiError,
+  openRouterConfig,
+  generateImages,
+  designPrompt,
+  classifyImage,
+  screenReference,
+} from './lib/openrouter.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CLIENT_DIST = path.resolve(__dirname, '..', 'client', 'dist');
@@ -21,8 +28,39 @@ dotenv.config();
 const app = express();
 app.use(express.json({ limit: '64mb' }));
 
+// ── IP bans & request logging ───────────────────────────────────────────────
+
+app.use((req, res, next) => {
+  const ip = req.ip || req.socket?.remoteAddress || 'unknown';
+  if (store.getBans().includes(ip)) {
+    return res.status(403).json({ error: 'Access denied.' });
+  }
+  if (req.path.startsWith('/api/') && !req.path.startsWith('/api/health')) {
+    try {
+      store.addIpLog({ ip, method: req.method, path: req.path });
+    } catch {
+      // logging is best-effort
+    }
+  }
+  next();
+});
+
 // Small helper so async handlers funnel errors through the middleware.
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
+/** Gate for the admin panel. Enabled only when ADMIN_KEY is set in .env. */
+function requireAdmin(req, res, next) {
+  const key = process.env.ADMIN_KEY;
+  if (!key) {
+    return res.status(403).json({
+      error: 'The admin panel is disabled. Set ADMIN_KEY in .env and restart the server to enable it.',
+    });
+  }
+  if (req.get('X-Admin-Key') !== key) {
+    return res.status(401).json({ error: 'Invalid admin key.' });
+  }
+  next();
+}
 
 const EXT_BY_MIME = {
   'image/png': 'png',
@@ -40,6 +78,8 @@ app.get('/api/health', (req, res) => {
     openrouter: Boolean(config.apiKey),
     imageModel: config.imageModel,
     assistantModel: config.assistantModel,
+    adminEnabled: Boolean(process.env.ADMIN_KEY),
+    categories: store.getConfig().categories,
   });
 });
 
@@ -177,9 +217,56 @@ app.post(
       prompt: String(prompt || entry.prompt || ''),
       params: params || {},
       imageDataUrl: typeof imageDataUrl === 'string' ? imageDataUrl : '',
+      categories: store.getConfig().categories,
     });
     const updated = store.updateHistory(entryId, result);
     res.json({ entry: updated });
+  })
+);
+
+// ── Admin panel (requires ADMIN_KEY in .env + X-Admin-Key header) ───────────
+
+app.get('/api/admin/state', requireAdmin, (req, res) => {
+  res.json({
+    ips: store.getIpLog().slice(-100).reverse(),
+    bans: store.getBans(),
+    categories: store.getConfig().categories,
+    references: store.listReferences(),
+  });
+});
+
+app.post('/api/admin/bans', requireAdmin, (req, res) => {
+  const bans = store.addBan(req.body?.ip);
+  res.json({ bans });
+});
+
+app.delete('/api/admin/bans', requireAdmin, (req, res) => {
+  const bans = store.removeBan(String(req.query.ip || ''));
+  res.json({ bans });
+});
+
+app.delete('/api/admin/ips', requireAdmin, (req, res) => {
+  store.clearIpLog();
+  res.json({ ok: true });
+});
+
+app.put('/api/admin/categories', requireAdmin, (req, res) => {
+  res.json({ config: store.putConfig(req.body || {}) });
+});
+
+app.post(
+  '/api/admin/references/:id/scan',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const reference = store.listReferences().find((r) => r.id === req.params.id);
+    if (!reference) throw new ApiError(404, 'Reference not found.');
+    const buf = fs.readFileSync(path.join(REFERENCES_DIR, path.basename(reference.file)));
+    const result = await screenReference({
+      name: reference.name,
+      imageDataUrl: `data:${reference.mime};base64,${buf.toString('base64')}`,
+    });
+    if (!result) throw new ApiError(502, 'The model did not return a valid screening result.');
+    res.json({ reference: store.updateReference(reference.id, result) });
   })
 );
 
@@ -199,6 +286,18 @@ app.post(
       reference = store.addReference({ name, mime, data });
     } catch (e) {
       throw new ApiError(400, e.message || 'Could not save the reference image.');
+    }
+    // Screen the upload for adult content (best-effort; nsfw stays null if unavailable).
+    if (openRouterConfig().apiKey) {
+      try {
+        const result = await screenReference({
+          name: reference.name,
+          imageDataUrl: `data:${reference.mime};base64,${data}`,
+        });
+        if (result) reference = store.updateReference(reference.id, result) || reference;
+      } catch {
+        // screening is best-effort
+      }
     }
     res.json({ reference });
   })

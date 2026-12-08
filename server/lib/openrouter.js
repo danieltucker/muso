@@ -76,9 +76,6 @@ export async function generateImages({ prompt, images = [], params = {} }) {
   if (params.outputFormat && params.outputFormat !== 'auto') body.output_format = params.outputFormat;
   if (params.background && params.background !== 'auto') body.background = params.background;
 
-  const n = Number(params.n);
-  if (Number.isFinite(n) && n > 1) body.n = Math.min(10, Math.round(n));
-
   const seedText = String(params.seed ?? '').trim();
   if (seedText !== '' && Number.isFinite(Number(seedText))) body.seed = Math.round(Number(seedText));
 
@@ -127,7 +124,7 @@ export async function designPrompt({ system, messages }) {
 const CLASSIFY_SYSTEM =
   'You organize a personal library of AI-generated images. Respond with ONLY a JSON object — no markdown, no code fences — shaped exactly like: {"tags": ["tag1", "tag2"], "description": "One sentence describing the image.", "category": "Short category name", "nsfw": false}. Provide 3-6 short lowercase tags, a one-sentence description of what the image shows, and one short category name (examples: wallpaper, illustration, photograph, icon, poster, concept art, logo, sprite). Set "nsfw" to true only if the image contains nudity, sexual content, or other adult material; otherwise false.';
 
-function parseClassification(text) {
+function parseClassification(text, categories) {
   let t = String(text || '').trim();
   const fence = t.match(/```(?:json)?\s*([\s\S]*?)```/);
   if (fence) t = fence[1].trim();
@@ -142,16 +139,25 @@ function parseClassification(text) {
   }
   if (!json || typeof json !== 'object') return null;
   const tags = Array.isArray(json.tags)
-    ? json.tags.map((tag) => String(tag).toLowerCase().trim()).filter(Boolean).slice(0, 8)
+    ? json.tags.map((tag) => String(tag).toLowerCase().trim()).filter(Boolean).slice(0, 6)
     : [];
   const description = String(json.description ?? '').trim().slice(0, 400);
-  const category = String(json.category ?? '').trim().slice(0, 40);
+  let category = String(json.category ?? '').trim().slice(0, 40);
+  // Enforce the approved category list when one is configured.
+  if (Array.isArray(categories) && categories.length) {
+    const match = categories.find((c) => c.toLowerCase() === category.toLowerCase());
+    category = match || (categories.includes('Other') ? 'Other' : categories[0]);
+  }
   if (!tags.length && !description) return null;
   return { tags, description, category, nsfw: Boolean(json.nsfw) };
 }
 
-/** Ask the assistant model (with vision when available) to tag/describe/categorize a generation. */
-export async function classifyImage({ prompt, params = {}, imageDataUrl }) {
+/**
+ * Ask the assistant model (with vision when available) to tag/describe/categorize
+ * an image and screen it for adult content. `categories` constrains the category
+ * to an approved list.
+ */
+export async function classifyImage({ prompt, params = {}, imageDataUrl, categories }) {
   const { assistantModel } = openRouterConfig();
   const settings = [params.aspectRatio, params.resolution, params.outputFormat]
     .filter((v) => v && v !== 'auto')
@@ -166,15 +172,56 @@ export async function classifyImage({ prompt, params = {}, imageDataUrl }) {
   const content = [{ type: 'text', text }];
   if (imageDataUrl) content.push({ type: 'image_url', image_url: { url: imageDataUrl } });
 
+  const system =
+    CLASSIFY_SYSTEM +
+    (Array.isArray(categories) && categories.length
+      ? ` The "category" value must be exactly one of: ${categories.join(', ')}.`
+      : '');
+
   const resp = await post('/chat/completions', {
     model: assistantModel,
     messages: [
-      { role: 'system', content: CLASSIFY_SYSTEM },
+      { role: 'system', content: system },
       { role: 'user', content },
     ],
   });
 
-  const parsed = parseClassification(resp.choices?.[0]?.message?.content || '');
+  const parsed = parseClassification(resp.choices?.[0]?.message?.content || '', categories);
   if (!parsed) throw new ApiError(502, 'The model did not return valid tagging JSON.');
   return parsed;
+}
+
+/** Screen a reference image for adult content. Returns { nsfw, description } or null on failure. */
+export async function screenReference({ name, imageDataUrl }) {
+  const { assistantModel } = openRouterConfig();
+  const resp = await post('/chat/completions', {
+    model: assistantModel,
+    messages: [
+      {
+        role: 'system',
+        content:
+          'You screen user-uploaded reference images in a personal image studio. Respond with ONLY a JSON object — no markdown — shaped like {"nsfw": false, "description": "one sentence"}. Set "nsfw" to true only if the image contains nudity, sexual content, or other adult material.',
+      },
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: `Reference image "${String(name || '').slice(0, 120)}" was uploaded. Screen it.` },
+          ...(imageDataUrl ? [{ type: 'image_url', image_url: { url: imageDataUrl } }] : []),
+        ],
+      },
+    ],
+  });
+  const raw = String(resp.choices?.[0]?.message?.content || '').trim();
+  const start = raw.indexOf('{');
+  const end = raw.lastIndexOf('}');
+  if (start === -1 || end === -1) return null;
+  try {
+    const json = JSON.parse(raw.slice(start, end + 1));
+    return {
+      nsfw: Boolean(json.nsfw),
+      description: String(json.description ?? '').trim().slice(0, 400),
+    };
+  } catch {
+    return null;
+  }
 }

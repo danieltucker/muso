@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
-import { buildResolution, extractVariables, rollRandoms, substitute } from '../template';
+import { buildResolution, extractMentions, extractVariables, rollRandoms, substitute } from '../template';
 import { loadRecents, timeAgo } from '../lib/recents';
 import type { RecentPrompt } from '../lib/recents';
 import HighlightEditor from './HighlightEditor';
@@ -68,6 +68,7 @@ export default function PromptPanel({
   }, [recentTick]);
 
   const varNames = extractVariables(template);
+  const mentionNames = extractMentions(template);
   const varNameSet = useMemo(() => new Set(variables.map((v) => v.name)), [variables]);
   const imgTokenSet = useMemo(() => new Set(images.map((i) => i.token)), [images]);
 
@@ -80,15 +81,13 @@ export default function PromptPanel({
   );
 
   const unknownNames = varNames.filter((name) => !varNameSet.has(name) && !imgTokenSet.has(name));
+  const unknownMentions = mentionNames.filter((name) => !imgTokenSet.has(name));
 
   const outputDirty = Boolean(
     params &&
       (params.aspectRatio !== 'auto' ||
         params.resolution !== 'auto' ||
         params.quality !== 'auto' ||
-        params.outputFormat !== 'auto' ||
-        params.background !== 'auto' ||
-        params.n > 1 ||
         String(params.seed ?? '').trim() !== '')
   );
 
@@ -173,7 +172,9 @@ export default function PromptPanel({
           imgNames={imgTokenSet}
           suggestions={suggestions}
         />
-        <p className="hint">Type {'{{'} to insert a variable or an uploaded image.</p>
+        <p className="hint">
+          Type {'{{'} for variables, <b>@</b> for uploaded images.
+        </p>
 
         {missingVars.length > 0 && (
           <p className="note warn">
@@ -185,6 +186,12 @@ export default function PromptPanel({
           <p className="note warn">
             No variable or image named {unknownNames.map((n) => `“${n}”`).join(', ')} — add
             {unknownNames.length === 1 ? ' it' : ' them'} in Variables, or upload the image.
+          </p>
+        )}
+        {unknownMentions.length > 0 && (
+          <p className="note warn">
+            No uploaded image named {unknownMentions.map((n) => `@${n}`).join(', ')} — upload it in Reference images
+            below, or remove the mention.
           </p>
         )}
 
@@ -213,11 +220,11 @@ export default function PromptPanel({
           aria-expanded={designerOpen}
         >
           <span>✦ Get help with this prompt</span>
-          <span className="designer-model">{assistantModel ? shortModelName(assistantModel) : ''}</span>
+          <span className="designer-chevron" aria-hidden="true">
+            {designerOpen ? '▾' : '▸'}
+          </span>
         </button>
-        {designerOpen && (
-          <PromptDesigner template={template} onUsePrompt={onTemplateChange} assistantModel={assistantModel} notify={notify} />
-        )}
+        {designerOpen && <PromptDesigner template={template} onUsePrompt={onTemplateChange} notify={notify} />}
       </section>
 
       <ImagesPanel images={images} onImagesChange={onImagesChange} notify={notify} />
@@ -236,7 +243,12 @@ export default function PromptPanel({
         <summary className="panel-title panel-summary">
           Output settings{outputDirty ? ' · customized' : ''}
         </summary>
-        <OutputPanel params={params} onParamsChange={onParamsChange} imageModel={imageModel} />
+        <OutputPanel
+          params={params}
+          onParamsChange={onParamsChange}
+          imageModel={imageModel}
+          assistantModel={assistantModel}
+        />
       </details>
 
       <details className="panel-section">
@@ -291,8 +303,4 @@ export default function PromptPanel({
       </details>
     </div>
   );
-}
-
-function shortModelName(model: string): string {
-  return model.includes('/') ? model.split('/')[1] : model;
 }

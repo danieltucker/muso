@@ -12,26 +12,36 @@ interface Props {
   placeholder?: string;
   /** variable names → yellow highlight */
   varNames: Set<string>;
-  /** uploaded-image tokens → cyan highlight */
+  /** uploaded-image tokens → cyan highlight (@name mentions) */
   imgNames: Set<string>;
-  /** autocomplete entries offered while typing {{… */
+  /** autocomplete entries offered while typing {{… or @… */
   suggestions: Suggestion[];
 }
 
-const VAR_RE = /\{\{\s*[A-Za-z0-9_-]+\s*\}\}/g;
-const CARET_QUERY_RE = /\{\{\s*([A-Za-z0-9_-]*)$/;
+/** Backdrop tokenizer: {{variables}} and @image mentions. */
+const TOKEN_RE = /\{\{\s*[A-Za-z0-9_-]+\s*\}\}|(^|[^\w])@([A-Za-z0-9][A-Za-z0-9_-]*)/g;
+const CARET_VAR_RE = /\{\{\s*([A-Za-z0-9_-]*)$/;
+const CARET_MENTION_RE = /(^|[^\w])@([A-Za-z0-9_-]*)$/;
+
+interface AcState {
+  kind: 'var' | 'image';
+  /** index in the value where the inserted/replaced text begins */
+  start: number;
+  query: string;
+  index: number;
+}
 
 /**
- * A textarea with a synced backdrop layer that highlights {{variable}} and
- * {{imageToken}} tokens, plus a {{-triggered autocomplete for both.
- * The textarea text is transparent (caret stays visible); all visible glyphs
- * come from the backdrop, which must share identical metrics with the textarea.
+ * A textarea with a synced backdrop layer that highlights {{variables}} (yellow)
+ * and @image mentions (cyan), plus autocomplete for both. The textarea text is
+ * transparent (caret stays visible); all visible glyphs come from the backdrop,
+ * which must share identical metrics with the textarea.
  */
 export default function HighlightEditor({ value, onChange, placeholder, varNames, imgNames, suggestions }: Props) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
   const pendingCaret = useRef<number | null>(null);
-  const [ac, setAc] = useState<{ start: number; query: string; index: number } | null>(null);
+  const [ac, setAc] = useState<AcState | null>(null);
 
   // Keep the backdrop scrolled in sync when the value changes programmatically.
   useEffect(() => {
@@ -64,19 +74,28 @@ export default function HighlightEditor({ value, onChange, placeholder, varNames
     const ta = textareaRef.current;
     if (!ta) return;
     const pos = ta.selectionStart ?? 0;
-    const match = ta.value.slice(0, pos).match(CARET_QUERY_RE);
-    if (match) {
-      setAc({ start: pos - match[0].length, query: match[1], index: 0 });
-    } else {
-      setAc(null);
+    const before = ta.value.slice(0, pos);
+
+    const varMatch = before.match(CARET_VAR_RE);
+    if (varMatch) {
+      setAc({ kind: 'var', start: pos - varMatch[0].length, query: varMatch[1], index: 0 });
+      return;
     }
+    const mentionMatch = before.match(CARET_MENTION_RE);
+    if (mentionMatch) {
+      const lead = mentionMatch[1] ?? '';
+      // Insertion starts at the '@' itself (the lead character stays put).
+      setAc({ kind: 'image', start: pos - (mentionMatch[0].length - lead.length), query: mentionMatch[2], index: 0 });
+      return;
+    }
+    setAc(null);
   }
 
   const matches = useMemo(() => {
     if (!ac) return [];
     const q = ac.query.toLowerCase();
     return suggestions
-      .filter((s) => s.name.toLowerCase().includes(q) && s.name !== ac.query)
+      .filter((s) => s.kind === ac.kind && s.name.toLowerCase().includes(q) && s.name !== ac.query)
       .slice(0, 8);
   }, [ac, suggestions]);
 
@@ -84,8 +103,17 @@ export default function HighlightEditor({ value, onChange, placeholder, varNames
     const ta = textareaRef.current;
     if (!ta || !ac) return;
     const pos = ta.selectionStart ?? value.length;
-    onChange(value.slice(0, ac.start) + `{{${name}}}` + value.slice(pos));
-    pendingCaret.current = ac.start + name.length + 4; // {{name}}
+    let next: string;
+    let caret: number;
+    if (ac.kind === 'var') {
+      next = value.slice(0, ac.start) + `{{${name}}}` + value.slice(pos);
+      caret = ac.start + name.length + 4; // {{name}}
+    } else {
+      next = value.slice(0, ac.start) + `@${name}` + value.slice(pos);
+      caret = ac.start + name.length + 1; // @name
+    }
+    onChange(next);
+    pendingCaret.current = caret;
     setAc(null);
   }
 
@@ -111,16 +139,31 @@ export default function HighlightEditor({ value, onChange, placeholder, varNames
 
   const parts: React.ReactNode[] = [];
   let lastIndex = 0;
-  for (const match of value.matchAll(VAR_RE)) {
+  for (const match of value.matchAll(TOKEN_RE)) {
     const start = match.index;
     if (start > lastIndex) parts.push(value.slice(lastIndex, start));
-    const token = match[0].replace(/[{}\s]/g, '');
-    const cls = imgNames.has(token) ? 'img-highlight' : varNames.has(token) ? 'var-highlight' : 'var-highlight-unknown';
-    parts.push(
-      <mark className={cls} key={`${start}-${token}`}>
-        {match[0]}
-      </mark>
-    );
+    if (match[0].startsWith('{{')) {
+      const token = match[0].replace(/[{}\s]/g, '');
+      const cls = imgNames.has(token)
+        ? 'img-highlight'
+        : varNames.has(token)
+          ? 'var-highlight'
+          : 'var-highlight-unknown';
+      parts.push(
+        <mark className={cls} key={`${start}-${token}`}>
+          {match[0]}
+        </mark>
+      );
+    } else {
+      // Mention branch: m[1] is the (optional) lead character, m[2] the token.
+      if (match[1]) parts.push(match[1]);
+      const token = match[2];
+      parts.push(
+        <mark className={imgNames.has(token) ? 'img-highlight' : 'var-highlight-unknown'} key={`${start}-${token}`}>
+          {`@${token}`}
+        </mark>
+      );
+    }
     lastIndex = start + match[0].length;
   }
   parts.push(value.slice(lastIndex));
@@ -156,7 +199,7 @@ export default function HighlightEditor({ value, onChange, placeholder, varNames
                 accept(s.name);
               }}
             >
-              <code>{`{{${s.name}}}`}</code>
+              <code>{s.kind === 'var' ? `{{${s.name}}}` : `@${s.name}`}</code>
               <span className={`ac-kind ${s.kind}`}>{s.kind === 'image' ? 'image' : 'variable'}</span>
               {s.hint && <span className="ac-hint">{s.hint}</span>}
             </button>

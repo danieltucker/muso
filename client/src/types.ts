@@ -10,6 +10,8 @@ export interface SourceImage {
   url: string;
   /** true when the image is stored on the server (survives refreshes) */
   persisted?: boolean;
+  /** NSFW screening result for persisted references (null = unscreened) */
+  nsfw?: boolean | null;
 }
 
 export type VariableType = 'text' | 'select' | 'multi' | 'random' | 'number' | 'builtin';
@@ -49,6 +51,9 @@ export interface HistoryFile {
   file: string;
   url: string;
   mime: string;
+  /** real pixel dimensions, measured when the file was stored */
+  width?: number;
+  height?: number;
 }
 
 export interface HistoryEntry {
@@ -91,6 +96,34 @@ export interface Health {
   openrouter: boolean;
   imageModel: string;
   assistantModel: string;
+  adminEnabled: boolean;
+  categories: string[];
+}
+
+export interface ReferenceMeta {
+  id: string;
+  token: string;
+  name: string;
+  mime: string;
+  url: string;
+  createdAt?: string;
+  /** null = not yet screened */
+  nsfw: boolean | null;
+  description?: string;
+}
+
+export interface IpLogEntry {
+  ip: string;
+  method: string;
+  path: string;
+  at: string;
+}
+
+export interface AdminState {
+  ips: IpLogEntry[];
+  bans: string[];
+  categories: string[];
+  references: ReferenceMeta[];
 }
 
 export interface Settings {

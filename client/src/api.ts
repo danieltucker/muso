@@ -1,8 +1,10 @@
 import type {
+  AdminState,
   AssistantMessage,
   GenParams,
   Health,
   HistoryEntry,
+  ReferenceMeta,
   SavedPrompt,
   Settings,
   VariableDef,
@@ -59,18 +61,47 @@ export const api = {
 
   listHistory: () => request<{ history: HistoryEntry[] }>('/api/history'),
 
-  listReferences: () =>
-    request<{ references: { id: string; token: string; name: string; mime: string; url: string }[] }>(
-      '/api/references'
-    ),
+  listReferences: () => request<{ references: ReferenceMeta[] }>('/api/references'),
 
   uploadReference: (body: { name: string; mime: string; data: string }) =>
-    request<{ reference: { id: string; token: string; name: string; mime: string; url: string } }>(
-      '/api/references',
-      { method: 'POST', body: JSON.stringify(body) }
-    ),
+    request<{ reference: ReferenceMeta }>('/api/references', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
 
   deleteReference: (id: string) => request<{ ok: boolean }>(`/api/references/${id}`, { method: 'DELETE' }),
+
+  // ── Admin (requires X-Admin-Key) ──────────────────────────────────────────
+  adminState: (key: string) => request<AdminState>('/api/admin/state', { headers: { 'X-Admin-Key': key } }),
+
+  adminBan: (key: string, ip: string) =>
+    request<{ bans: string[] }>('/api/admin/bans', {
+      method: 'POST',
+      headers: { 'X-Admin-Key': key },
+      body: JSON.stringify({ ip }),
+    }),
+
+  adminUnban: (key: string, ip: string) =>
+    request<{ bans: string[] }>(`/api/admin/bans?ip=${encodeURIComponent(ip)}`, {
+      method: 'DELETE',
+      headers: { 'X-Admin-Key': key },
+    }),
+
+  adminClearIps: (key: string) =>
+    request<{ ok: boolean }>('/api/admin/ips', { method: 'DELETE', headers: { 'X-Admin-Key': key } }),
+
+  adminCategories: (key: string, categories: string[]) =>
+    request<{ config: { categories: string[] } }>('/api/admin/categories', {
+      method: 'PUT',
+      headers: { 'X-Admin-Key': key },
+      body: JSON.stringify({ categories }),
+    }),
+
+  adminScanReference: (key: string, id: string) =>
+    request<{ reference: ReferenceMeta }>(`/api/admin/references/${id}/scan`, {
+      method: 'POST',
+      headers: { 'X-Admin-Key': key },
+    }),
 
   setSaved: (id: string, saved: boolean) =>
     request<{ entry: HistoryEntry }>(`/api/history/${id}`, { method: 'PUT', body: JSON.stringify({ saved }) }),

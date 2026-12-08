@@ -4,16 +4,18 @@ import { applyImageMentions, buildResolution, rollRandoms, substitute } from './
 import { MAX_REFERENCE_IMAGES, ensureImageData, processImageFile, shrinkToDataUrl } from './lib/image';
 import { loadDraft, pushRecent, saveDraft } from './lib/recents';
 import ImagesLibrary from './components/ImagesLibrary';
+import AdminPanel from './components/AdminPanel';
 import PromptPanel from './components/PromptPanel';
 import Stage from './components/Stage';
 import { useMediaQuery } from './components/ui';
 import type { GenParams, Health, HistoryEntry, SourceImage, Variables } from './types';
 
-type Tab = 'prompt' | 'images';
+type Tab = 'prompt' | 'images' | 'admin';
 
 const TABS: { id: Tab; label: string; glyph: string }[] = [
   { id: 'prompt', label: 'Prompt', glyph: '✎' },
   { id: 'images', label: 'Images', glyph: '▣' },
+  { id: 'admin', label: 'Admin', glyph: '⚙' },
 ];
 
 export default function App() {
@@ -79,6 +81,7 @@ export default function App() {
             data: '',
             url: r.url,
             persisted: true,
+            nsfw: r.nsfw ?? null,
           }))
         );
         loadedRef.current = true;
@@ -247,7 +250,7 @@ export default function App() {
           setImages((prev) => [...prev, processed]);
         }
         setTab('prompt');
-        notify(`Added to reference images — reference it as {{${finalToken}}}`);
+        notify(`Added to reference images — reference it as @${finalToken}`);
       } catch (e) {
         notify((e as Error).message, 'error');
       }
@@ -255,7 +258,7 @@ export default function App() {
     [images, notify]
   );
 
-  const isLibrary = tab === 'images';
+  const isFull = tab === 'images' || tab === 'admin';
   const showKeyBanner = Boolean(health && !health.openrouter) && !keyBannerDismissed;
 
   return (
@@ -291,8 +294,8 @@ export default function App() {
         </div>
       )}
 
-      <div className={`workspace ${isLibrary ? 'library-mode' : ''}`}>
-        {!isLibrary && (
+      <div className={`workspace ${isFull ? 'library-mode' : ''}`}>
+        {!isFull && (
           <aside className="side">
             <div className="side-body">
               {tab === 'prompt' &&
@@ -323,20 +326,23 @@ export default function App() {
           </aside>
         )}
 
-        {(isLibrary || !isMobile) && (
+        {(isFull || !isMobile) && (
           <main className="stage-wrap">
-            {isLibrary ? (
+            {tab === 'images' ? (
               <ImagesLibrary
                 history={history}
                 taggingIds={taggingIds}
                 untaggedCount={untaggedCount}
                 backfill={backfill}
                 onBackfill={backfillTags}
+                categories={health?.categories ?? []}
                 onToggleSave={toggleSave}
                 onUsePrompt={usePrompt}
                 onUseAsReference={useAsReference}
                 onDelete={deleteHistory}
               />
+            ) : tab === 'admin' ? (
+              <AdminPanel health={health} notify={notify} />
             ) : (
               <Stage
                 current={current}

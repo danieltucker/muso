@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { formatWhen, paramSummary, shortModel } from '../lib/format';
+import { deriveMeta, formatWhen, paramSummary, shortModel } from '../lib/format';
 import { useMediaQuery } from './ui';
 import type { HistoryEntry } from '../types';
 
@@ -10,6 +10,8 @@ interface Props {
   untaggedCount: number;
   backfill: { done: number; total: number } | null;
   onBackfill: () => void;
+  /** approved category list from server config */
+  categories: string[];
   onToggleSave: (entry: HistoryEntry) => void;
   onUsePrompt: (entry: HistoryEntry) => void;
   onUseAsReference: (entry: HistoryEntry) => void;
@@ -18,22 +20,13 @@ interface Props {
 
 const UNCATEGORIZED = 'Uncategorized';
 
-function countBy<T>(items: T[], key: (item: T) => string): Map<string, number> {
-  const map = new Map<string, number>();
-  for (const item of items) {
-    const k = key(item);
-    if (!k) continue;
-    map.set(k, (map.get(k) ?? 0) + 1);
-  }
-  return map;
-}
-
 export default function ImagesLibrary({
   history,
   taggingIds,
   untaggedCount,
   backfill,
   onBackfill,
+  categories,
   onToggleSave,
   onUsePrompt,
   onUseAsReference,
@@ -49,54 +42,96 @@ export default function ImagesLibrary({
   const [savedOnly, setSavedOnly] = useState(false);
   const [lightbox, setLightbox] = useState<HistoryEntry | null>(null);
 
-  const categories = useMemo(() => {
-    const counts = countBy(history, (h) => h.category || UNCATEGORIZED);
-    return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-  }, [history]);
-
-  const tagCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const entry of history) {
-      for (const tag of entry.tags || []) counts.set(tag, (counts.get(tag) ?? 0) + 1);
-    }
-    return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 40);
+  // Derived metadata per entry (real dimensions + mime, falling back to params).
+  const meta = useMemo(() => {
+    const map = new Map<string, { resolution: string; aspect: string; format: string }>();
+    for (const entry of history) map.set(entry.id, deriveMeta(entry));
+    return map;
   }, [history]);
 
   const resolutions = useMemo(
-    () => [...new Set(history.map((h) => h.params?.resolution).filter((r) => r && r !== 'auto'))].sort() as string[],
-    [history]
+    () => [...new Set([...meta.values()].map((m) => m.resolution).filter(Boolean))].sort() as string[],
+    [meta]
   );
   const aspects = useMemo(
-    () => [...new Set(history.map((h) => h.params?.aspectRatio).filter((r) => r && r !== 'auto'))].sort() as string[],
-    [history]
+    () => [...new Set([...meta.values()].map((m) => m.aspect).filter(Boolean))].sort() as string[],
+    [meta]
   );
   const formats = useMemo(
-    () =>
-      [...new Set(history.map((h) => (h.params?.outputFormat && h.params.outputFormat !== 'auto' ? h.params.outputFormat : '')))]
-        .filter(Boolean)
-        .sort() as string[],
-    [history]
+    () => [...new Set([...meta.values()].map((m) => m.format).filter(Boolean))].sort() as string[],
+    [meta]
   );
 
-  const filtersActive =
-    Boolean(query.trim()) || category !== null || tags.length > 0 || resolution !== 'any' || aspect !== 'any' || format !== 'any' || savedOnly;
+  const q = query.trim().toLowerCase();
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return history.filter((entry) => {
-      if (savedOnly && !entry.saved) return false;
-      if (category !== null && (entry.category || UNCATEGORIZED) !== category) return false;
-      if (tags.length && !tags.every((tag) => (entry.tags || []).includes(tag))) return false;
-      if (resolution !== 'any' && entry.params?.resolution !== resolution) return false;
-      if (aspect !== 'any' && entry.params?.aspectRatio !== aspect) return false;
-      if (format !== 'any' && entry.params?.outputFormat !== format) return false;
-      if (q) {
-        const haystack = `${entry.prompt} ${entry.description} ${(entry.tags || []).join(' ')}`.toLowerCase();
-        if (!haystack.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [history, query, category, tags, resolution, aspect, format, savedOnly]);
+  /** Shared predicate so facets can exclude their own dimension. */
+  function matches(entry: HistoryEntry, except: 'tags' | 'category' | 'none' = 'none'): boolean {
+    const m = meta.get(entry.id);
+    if (savedOnly && !entry.saved) return false;
+    if (except !== 'category' && category !== null && (entry.category || UNCATEGORIZED) !== category) return false;
+    if (
+      except !== 'tags' &&
+      tags.length &&
+      !tags.every((tag) => (entry.tags || []).includes(tag))
+    ) {
+      return false;
+    }
+    if (resolution !== 'any' && m?.resolution !== resolution) return false;
+    if (aspect !== 'any' && m?.aspect !== aspect) return false;
+    if (format !== 'any' && m?.format !== format) return false;
+    if (q) {
+      const haystack = `${entry.prompt} ${entry.description} ${(entry.tags || []).join(' ')}`.toLowerCase();
+      if (!haystack.includes(q)) return false;
+    }
+    return true;
+  }
+
+  // Facet counts respect every other filter, but not their own dimension.
+  const tagCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const entry of history) {
+      if (!matches(entry, 'tags')) continue;
+      for (const tag of entry.tags || []) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+    }
+    return [...counts.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(0, 24);
+  }, [history, meta, query, category, resolution, aspect, format, savedOnly, tags]);
+
+  const categoryCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const entry of history) {
+      if (!matches(entry, 'category')) continue;
+      const key = entry.category || UNCATEGORIZED;
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return counts;
+  }, [history, meta, query, tags, resolution, aspect, format, savedOnly, category]);
+
+  const visibleCategories = useMemo(() => {
+    const list = categories.map((c) => ({ name: c, count: categoryCounts.get(c) ?? 0 }));
+    const uncat = categoryCounts.get(UNCATEGORIZED) ?? 0;
+    if (uncat > 0) list.push({ name: UNCATEGORIZED, count: uncat });
+    return list;
+  }, [categories, categoryCounts]);
+
+  const visibleTags = useMemo(() => {
+    const selected = tags
+      .filter((t) => !tagCounts.some(([name]) => name === t))
+      .map((t) => ({ name: t, count: 0 }));
+    return [...selected, ...tagCounts.map(([name, count]) => ({ name, count }))];
+  }, [tags, tagCounts]);
+
+  const filtered = useMemo(() => history.filter((entry) => matches(entry)), [history, meta, matches]);
+
+  const filtersActive =
+    Boolean(q) ||
+    category !== null ||
+    tags.length > 0 ||
+    resolution !== 'any' ||
+    aspect !== 'any' ||
+    format !== 'any' ||
+    savedOnly;
 
   function clearFilters() {
     setQuery('');
@@ -142,30 +177,30 @@ export default function ImagesLibrary({
           <span>All images</span>
           <span className="lib-count">{history.length}</span>
         </button>
-        {categories.map(([cat, count]) => (
+        {visibleCategories.map(({ name, count }) => (
           <button
-            key={cat}
-            className={`lib-cat ${category === cat ? 'active' : ''}`}
-            onClick={() => setCategory(category === cat ? null : cat)}
+            key={name}
+            className={`lib-cat ${category === name ? 'active' : ''} ${count === 0 && category !== name ? 'empty' : ''}`}
+            onClick={() => setCategory(category === name ? null : name)}
           >
-            <span>{cat}</span>
+            <span>{name}</span>
             <span className="lib-count">{count}</span>
           </button>
         ))}
       </div>
 
-      {tagCounts.length > 0 && (
+      {visibleTags.length > 0 && (
         <div className="lib-section">
           <h4 className="lib-heading">Tags</h4>
           <div className="lib-tags">
-            {tagCounts.map(([tag, count]) => (
+            {visibleTags.map(({ name, count }) => (
               <button
-                key={tag}
-                className={`chip ${tags.includes(tag) ? 'accent' : ''}`}
-                onClick={() => toggleTag(tag)}
+                key={name}
+                className={`chip ${tags.includes(name) ? 'accent' : ''}`}
+                onClick={() => toggleTag(name)}
                 title={`${count} image${count === 1 ? '' : 's'}`}
               >
-                {tag} <span className="lib-count">{count}</span>
+                {name} <span className="lib-count">{count}</span>
               </button>
             ))}
           </div>
@@ -252,8 +287,15 @@ export default function ImagesLibrary({
             </span>
           </h2>
           {(untaggedCount > 0 || backfill) && (
-            <button className="btn btn-small" onClick={onBackfill} disabled={Boolean(backfill)} title="Ask the assistant model to tag older images">
-              {backfill ? `Tagging ${backfill.done} of ${backfill.total}…` : `✦ Tag ${untaggedCount} older image${untaggedCount === 1 ? '' : 's'}`}
+            <button
+              className="btn btn-small"
+              onClick={onBackfill}
+              disabled={Boolean(backfill)}
+              title="Ask the assistant model to tag older images"
+            >
+              {backfill
+                ? `Tagging ${backfill.done} of ${backfill.total}…`
+                : `✦ Tag ${untaggedCount} older image${untaggedCount === 1 ? '' : 's'}`}
             </button>
           )}
         </div>
@@ -269,10 +311,8 @@ export default function ImagesLibrary({
             {filtered.map((entry) => {
               const first = entry.images[0];
               if (!first) return null;
-              const badge = [
-                entry.params?.resolution && entry.params.resolution !== 'auto' ? entry.params.resolution : '',
-                typeof entry.cost === 'number' && entry.cost > 0 ? `$${entry.cost.toFixed(2)}` : '',
-              ]
+              const m = meta.get(entry.id);
+              const badge = [m?.resolution || '', typeof entry.cost === 'number' && entry.cost > 0 ? `$${entry.cost.toFixed(2)}` : '']
                 .filter(Boolean)
                 .join(' · ');
               return (
@@ -284,8 +324,16 @@ export default function ImagesLibrary({
                 >
                   <img src={first.url} loading="lazy" alt="" />
                   {entry.saved && <span className="gallery-star">★</span>}
-                  {entry.nsfw && <span className="nsfw-badge" title="Flagged as adult content by the assistant model">⚠ NSFW</span>}
-                  {taggingIds.includes(entry.id) && <span className="tagging-badge" title="Adding tags…">✦</span>}
+                  {entry.nsfw && (
+                    <span className="nsfw-badge" title="Flagged as adult content by the assistant model">
+                      ⚠ NSFW
+                    </span>
+                  )}
+                  {taggingIds.includes(entry.id) && (
+                    <span className="tagging-badge" title="Adding tags…">
+                      ✦
+                    </span>
+                  )}
                   {badge && <span className="gallery-badge">{badge}</span>}
                   <div className="gallery-actions">
                     <a href={first.url} download={first.file} title="Download" onClick={(e) => e.stopPropagation()}>

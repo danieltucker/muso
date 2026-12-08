@@ -1,4 +1,74 @@
-import type { GenParams } from '../types';
+import type { GenParams, HistoryEntry } from '../types';
+
+const COMMON_RATIOS: [string, number][] = [
+  ['1:1', 1],
+  ['4:3', 4 / 3],
+  ['3:4', 3 / 4],
+  ['3:2', 3 / 2],
+  ['2:3', 2 / 3],
+  ['16:9', 16 / 9],
+  ['9:16', 9 / 16],
+  ['21:9', 21 / 9],
+  ['5:4', 5 / 4],
+  ['4:5', 4 / 5],
+  ['2:1', 2],
+  ['1:2', 1 / 2],
+  ['4:1', 4],
+  ['1:4', 1 / 4],
+  ['8:1', 8],
+  ['1:8', 1 / 8],
+];
+
+/** Bucket a pixel edge into a resolution tier. */
+export function bucketResolution(longEdge: number): string {
+  if (longEdge <= 1536) return '1K';
+  if (longEdge <= 3072) return '2K';
+  if (longEdge <= 6144) return '4K';
+  return '8K';
+}
+
+/** Match w:h against common aspect ratios within 5% tolerance. */
+export function closestAspect(width: number, height: number): string {
+  if (!width || !height) return '';
+  const ratio = width / height;
+  let best = '';
+  let bestDiff = Infinity;
+  for (const [name, value] of COMMON_RATIOS) {
+    const diff = Math.abs(ratio - value) / value;
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      best = name;
+    }
+  }
+  return bestDiff <= 0.05 ? best : '';
+}
+
+/**
+ * Derive filterable metadata from the actual stored file (dimensions + mime),
+ * falling back to the requested params for older entries without dimensions.
+ */
+export function deriveMeta(entry: HistoryEntry): { resolution: string; aspect: string; format: string } {
+  const file = entry.images?.[0];
+  let format = '';
+  if (file?.mime) format = file.mime.replace('image/', '');
+  else if (entry.params?.outputFormat && entry.params.outputFormat !== 'auto') {
+    format = entry.params.outputFormat.replace('image/', '');
+  }
+
+  let resolution = '';
+  let aspect = '';
+  if (file?.width && file?.height) {
+    resolution = bucketResolution(Math.max(file.width, file.height));
+    aspect = closestAspect(file.width, file.height);
+  }
+  if (!resolution && entry.params?.resolution && entry.params.resolution !== 'auto') {
+    resolution = entry.params.resolution;
+  }
+  if (!aspect && entry.params?.aspectRatio && entry.params.aspectRatio !== 'auto') {
+    aspect = entry.params.aspectRatio;
+  }
+  return { resolution, aspect, format };
+}
 
 export function formatWhen(iso: string): string {
   try {

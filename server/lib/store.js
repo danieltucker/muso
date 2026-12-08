@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { parseDimensions } from './imagedims.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -17,9 +18,25 @@ const FILES = {
   settings: path.join(DATA_DIR, 'settings.json'),
   history: path.join(DATA_DIR, 'history.json'),
   references: path.join(DATA_DIR, 'references.json'),
+  config: path.join(DATA_DIR, 'config.json'),
+  iplog: path.join(DATA_DIR, 'iplog.json'),
+  bans: path.join(DATA_DIR, 'bans.json'),
 };
 
 const HISTORY_LIMIT = 200;
+const IPLOG_LIMIT = 500;
+
+export const DEFAULT_CATEGORIES = [
+  'Wallpaper',
+  'Illustration',
+  'Photograph',
+  'Icon',
+  'Poster',
+  'Concept art',
+  'Logo',
+  'Sprite',
+  'Other',
+];
 
 const VARIABLE_TYPES = ['text', 'select', 'multi', 'random', 'number', 'builtin'];
 const BUILTIN_KINDS = ['today', 'time', 'season'];
@@ -31,9 +48,20 @@ function toNumberOrNull(value) {
 }
 
 function normalizeHistoryEntry(entry) {
+  const params = entry.params && typeof entry.params === 'object' ? entry.params : {};
   return {
     ...entry,
     saved: Boolean(entry.saved),
+    // Legacy Gemini-era params used different key names; normalize so filters work on old entries.
+    params: {
+      aspectRatio: params.aspectRatio || 'auto',
+      resolution: params.resolution || params.imageSize || 'auto',
+      quality: params.quality || 'auto',
+      outputFormat: params.outputFormat || params.mimeType || 'auto',
+      background: params.background || 'auto',
+      n: Number(params.n) > 1 ? Number(params.n) : 1,
+      seed: params.seed !== undefined && params.seed !== null ? String(params.seed) : '',
+    },
     tags: Array.isArray(entry.tags)
       ? entry.tags.map((t) => String(t).toLowerCase().trim()).filter(Boolean).slice(0, 12)
       : [],
@@ -41,6 +69,29 @@ function normalizeHistoryEntry(entry) {
     category: String(entry.category ?? ''),
     nsfw: Boolean(entry.nsfw),
   };
+}
+
+/** Lazily measure generated files that predate dimension tracking, then persist once. */
+function backfillDimensions(history) {
+  let dirty = false;
+  for (const entry of history) {
+    for (const file of entry.images || []) {
+      if (file.width && file.height) continue;
+      try {
+        const buf = fs.readFileSync(path.join(GENERATED_DIR, path.basename(file.file)));
+        const dims = parseDimensions(buf, file.mime);
+        if (dims) {
+          file.width = dims.width;
+          file.height = dims.height;
+          dirty = true;
+        }
+      } catch {
+        // file missing — leave dims unknown
+      }
+    }
+  }
+  if (dirty) writeJSON(FILES.history, history);
+  return history;
 }
 
 function normalizeVariable(item) {
@@ -185,7 +236,8 @@ export const store = {
 
   // ── Generation history ────────────────────────────────────────────────────
   listHistory() {
-    return readJSON(FILES.history, []).map(normalizeHistoryEntry);
+    const history = readJSON(FILES.history, []).map(normalizeHistoryEntry);
+    return backfillDimensions(history);
   },
 
   addHistory(entry) {
@@ -268,8 +320,21 @@ export const store = {
       file,
       url: `/references/${file}`,
       createdAt: new Date().toISOString(),
+      /** null = not yet screened by the assistant model */
+      nsfw: null,
+      description: '',
     };
     manifest.push(entry);
+    writeJSON(FILES.references, manifest);
+    return entry;
+  },
+
+  updateReference(id, patch) {
+    const manifest = this.listReferences();
+    const entry = manifest.find((r) => r.id === id);
+    if (!entry) return null;
+    if (patch.nsfw !== undefined) entry.nsfw = patch.nsfw === null ? null : Boolean(patch.nsfw);
+    if (patch.description !== undefined) entry.description = String(patch.description).slice(0, 400);
     writeJSON(FILES.references, manifest);
     return entry;
   },
@@ -288,6 +353,58 @@ export const store = {
       manifest.filter((r) => r.id !== id)
     );
     return true;
+  },
+
+  // ── Config (managed categories) ───────────────────────────────────────────
+  getConfig() {
+    const saved = readJSON(FILES.config, {});
+    const categories = Array.isArray(saved.categories)
+      ? saved.categories.map((c) => String(c).trim()).filter(Boolean).slice(0, 30)
+      : [];
+    return { categories: categories.length ? categories : [...DEFAULT_CATEGORIES] };
+  },
+
+  putConfig(patch) {
+    const next = { ...this.getConfig() };
+    if (Array.isArray(patch.categories)) {
+      const cleaned = patch.categories.map((c) => String(c).trim()).filter(Boolean).slice(0, 30);
+      if (cleaned.length) next.categories = cleaned;
+    }
+    writeJSON(FILES.config, next);
+    return next;
+  },
+
+  // ── IP log & bans ─────────────────────────────────────────────────────────
+  getIpLog() {
+    return readJSON(FILES.iplog, []);
+  },
+
+  addIpLog({ ip, method, path: reqPath }) {
+    const log = this.getIpLog();
+    log.push({ ip: String(ip || 'unknown'), method: String(method || ''), path: String(reqPath || ''), at: new Date().toISOString() });
+    writeJSON(FILES.iplog, log.slice(-IPLOG_LIMIT));
+  },
+
+  clearIpLog() {
+    writeJSON(FILES.iplog, []);
+  },
+
+  getBans() {
+    return readJSON(FILES.bans, []);
+  },
+
+  addBan(ip) {
+    const clean = String(ip || '').trim();
+    if (!clean) return this.getBans();
+    const bans = this.getBans();
+    if (!bans.includes(clean)) bans.push(clean);
+    writeJSON(FILES.bans, bans);
+    return bans;
+  },
+
+  removeBan(ip) {
+    writeJSON(FILES.bans, this.getBans().filter((b) => b !== ip));
+    return this.getBans();
   },
 };
 
