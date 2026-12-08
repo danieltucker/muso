@@ -4,6 +4,13 @@
 
 const DEFAULT_BASE_URL = 'https://openrouter.ai/api/v1';
 
+// Cap assistant-model output. OpenRouter pre-checks a request's *maximum*
+// cost (max output tokens × price) against the account's available credits,
+// so without a cap a premium model's full max-output reservation can exceed
+// a small balance and get every request rejected. 2048 tokens is far more
+// than a designer reply or a tagging/screening JSON needs.
+const ASSISTANT_MAX_TOKENS = 2048;
+
 export const DEFAULT_IMAGE_MODEL = 'google/gemini-nano-banana-3';
 export const DEFAULT_ASSISTANT_MODEL = 'anthropic/claude-sonnet-4.5';
 
@@ -132,7 +139,11 @@ export async function designPrompt({ system, messages }) {
     }
   }
 
-  const resp = await post('/chat/completions', { model: assistantModel, messages: msgs });
+  const resp = await post('/chat/completions', {
+    model: assistantModel,
+    messages: msgs,
+    max_tokens: ASSISTANT_MAX_TOKENS,
+  });
   const text = resp.choices?.[0]?.message?.content || '';
   return { text: text.trim(), model: assistantModel };
 }
@@ -200,6 +211,7 @@ export async function classifyImage({ prompt, params = {}, imageDataUrl, categor
       { role: 'system', content: system },
       { role: 'user', content },
     ],
+    max_tokens: ASSISTANT_MAX_TOKENS,
   });
 
   const parsed = parseClassification(resp.choices?.[0]?.message?.content || '', categories);
@@ -212,6 +224,7 @@ export async function screenReference({ name, imageDataUrl }) {
   const { assistantModel } = openRouterConfig();
   const resp = await post('/chat/completions', {
     model: assistantModel,
+    max_tokens: ASSISTANT_MAX_TOKENS,
     messages: [
       {
         role: 'system',
