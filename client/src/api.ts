@@ -73,7 +73,9 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
-  deleteReference: (id: string) => request<{ ok: boolean }>(`/api/references/${id}`, { method: 'DELETE' }),
+  /** Soft remove from the prompt view — the file stays on the server. */
+  removeReference: (id: string) =>
+    request<{ reference: ReferenceMeta }>(`/api/references/${id}`, { method: 'DELETE' }),
 
   // ── Admin (requires X-Admin-Key) ──────────────────────────────────────────
   adminState: (key: string) => request<AdminState>('/api/admin/state', { headers: { 'X-Admin-Key': key } }),
@@ -104,6 +106,20 @@ export const api = {
   adminScanReference: (key: string, id: string) =>
     request<{ reference: ReferenceMeta }>(`/api/admin/references/${id}/scan`, {
       method: 'POST',
+      headers: { 'X-Admin-Key': key },
+    }),
+
+  /** Put a soft-removed reference back into prompts. */
+  adminRestoreReference: (key: string, id: string) =>
+    request<{ reference: ReferenceMeta }>(`/api/admin/references/${id}/restore`, {
+      method: 'POST',
+      headers: { 'X-Admin-Key': key },
+    }),
+
+  /** Permanent delete: file + thumbnails + manifest entry. */
+  adminDeleteReference: (key: string, id: string) =>
+    request<{ ok: boolean }>(`/api/admin/references/${id}`, {
+      method: 'DELETE',
       headers: { 'X-Admin-Key': key },
     }),
 

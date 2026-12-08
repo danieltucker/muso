@@ -131,6 +131,10 @@ export default function AdminPanel({ health, notify }: Props) {
         <h3 className="admin-heading">
           Reference images {state ? `(${state.references.length})` : ''}
         </h3>
+        <p className="note">
+          Every upload is attributed to the IP that sent it. Removing a reference from a prompt keeps its file here
+          (marked <em>removed</em>) — restore it, or delete it permanently.
+        </p>
         {!state || state.references.length === 0 ? (
           <p className="note">No reference images stored.</p>
         ) : (
@@ -156,22 +160,45 @@ export default function AdminPanel({ health, notify }: Props) {
               >
                 {r.nsfw === true ? '⚠ NSFW' : r.nsfw === false ? 'clean' : 'unscreened'}
               </span>
-              <button
-                className="btn btn-small btn-ghost"
-                disabled={busy}
-                title="Screen this image again"
-                onClick={() => act(() => api.adminScanReference(key, r.id))}
-              >
-                Re-screen
-              </button>
+              <span className="chip" title="IP that uploaded this reference">
+                {r.ip || 'no ip'}
+              </span>
+              {r.removed && (
+                <span className="chip danger" title={`Removed from prompts on ${r.removedAt ?? 'unknown date'} — file kept`}>
+                  removed
+                </span>
+              )}
+              {r.removed ? (
+                <button
+                  className="btn btn-small"
+                  disabled={busy}
+                  title="Put this reference back into prompts"
+                  onClick={() => act(() => api.adminRestoreReference(key, r.id))}
+                >
+                  Restore
+                </button>
+              ) : (
+                <button
+                  className="btn btn-small btn-ghost"
+                  disabled={busy}
+                  title="Screen this image again"
+                  onClick={() => act(() => api.adminScanReference(key, r.id))}
+                >
+                  Re-screen
+                </button>
+              )}
               <button
                 className="btn btn-small btn-ghost btn-danger"
                 disabled={busy}
-                title="Delete this reference image"
+                title="Delete this reference image permanently (file + thumbnails)"
                 onClick={() => {
-                  if (!window.confirm(`Delete reference “${r.name}”? Prompts using @${r.token} will stop resolving.`))
+                  if (
+                    !window.confirm(
+                      `Permanently delete reference “${r.name}”? The file is removed from the server and prompts using @${r.token} stop resolving.`
+                    )
+                  )
                     return;
-                  void act(() => api.deleteReference(r.id));
+                  void act(() => api.adminDeleteReference(key, r.id));
                 }}
               >
                 ✕

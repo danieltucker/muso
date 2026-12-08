@@ -348,15 +348,24 @@ export const store = {
   },
 
   // ── Reference images (persisted so {{tokens}} survive across sessions) ────
-  listReferences() {
+  /** The full manifest, including soft-removed entries. Writes must use this
+   *  so removing one from prompts never drops others. */
+  rawReferences() {
     return readJSON(FILES.references, []);
   },
 
-  addReference({ name, mime, data }) {
+  /** References shown in prompts: everything except soft-removed ones,
+   *  unless includeRemoved (the admin panel wants those). */
+  listReferences(includeRemoved = false) {
+    const all = this.rawReferences();
+    return includeRemoved ? all : all.filter((r) => !r.removed);
+  },
+
+  addReference({ name, mime, data, ip }) {
     if (!/^image\/[a-z+.-]+$/i.test(String(mime || ''))) {
       throw new Error('Reference must be an image.');
     }
-    const manifest = this.listReferences();
+    const manifest = this.rawReferences();
     const taken = new Set(manifest.map((r) => r.token));
     const base =
       String(name || '')
@@ -382,6 +391,11 @@ export const store = {
       /** null = not yet screened by the assistant model */
       nsfw: null,
       description: '',
+      /** IP that uploaded it — attribution for a shared/hosted instance */
+      ip: String(ip || ''),
+      /** soft-removed from prompts but kept on disk until hard-deleted */
+      removed: false,
+      removedAt: null,
     };
     manifest.push(entry);
     writeJSON(FILES.references, manifest);
@@ -389,7 +403,7 @@ export const store = {
   },
 
   updateReference(id, patch) {
-    const manifest = this.listReferences();
+    const manifest = this.rawReferences();
     const entry = manifest.find((r) => r.id === id);
     if (!entry) return null;
     if (patch.nsfw !== undefined) entry.nsfw = patch.nsfw === null ? null : Boolean(patch.nsfw);
@@ -398,8 +412,20 @@ export const store = {
     return entry;
   },
 
+  /** Soft remove (or restore): prompts hide the reference, the file stays. */
+  markReferenceRemoved(id, removed) {
+    const manifest = this.rawReferences();
+    const entry = manifest.find((r) => r.id === id);
+    if (!entry) return null;
+    entry.removed = Boolean(removed);
+    entry.removedAt = entry.removed ? new Date().toISOString() : null;
+    writeJSON(FILES.references, manifest);
+    return entry;
+  },
+
+  /** Hard delete: file + thumbnail + manifest entry. Admin-only. */
   deleteReference(id) {
-    const manifest = this.listReferences();
+    const manifest = this.rawReferences();
     const entry = manifest.find((r) => r.id === id);
     if (!entry) return false;
     try {

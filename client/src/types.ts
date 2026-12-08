@@ -123,6 +123,11 @@ export interface ReferenceMeta {
   /** null = not yet screened */
   nsfw: boolean | null;
   description?: string;
+  /** IP that uploaded it */
+  ip?: string;
+  /** removed from prompts but kept on the server until hard-deleted */
+  removed?: boolean;
+  removedAt?: string | null;
 }
 
 export interface IpLogEntry {

@@ -37,7 +37,9 @@ Built to be used on your desktop **and your phone** from the same Wi-Fi network.
   Reference images are **stored on the server**, so their `{{tokens}}` keep
   working across refreshes and restarts — old prompts that mention an image
   still find it. Any generated image can be re-used as a reference with one
-  click.
+  click. Removing a reference from the prompt only **hides** it: the file
+  stays on the server, attributed to the IP that uploaded it, and the Admin
+  panel can restore it or delete it permanently.
 - **Prompts with variables** — write a template once; missing values are flagged
   (gently, in amber) before you spend credits. Saved prompts carry their own
   variable snapshot, so loading a prompt restores the values it was saved with.

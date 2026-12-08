@@ -306,7 +306,7 @@ app.get('/api/admin/state', requireAdmin, (req, res) => {
     ips: store.getIpLog().slice(-100).reverse(),
     bans: store.getBans(),
     categories: store.getConfig().categories,
-    references: store.listReferences(),
+    references: store.listReferences(true),
   });
 });
 
@@ -327,6 +327,20 @@ app.delete('/api/admin/ips', requireAdmin, (req, res) => {
 
 app.put('/api/admin/categories', requireAdmin, (req, res) => {
   res.json({ config: store.putConfig(req.body || {}) });
+});
+
+// Restore a soft-removed reference (back into everyone's prompt view).
+app.post('/api/admin/references/:id/restore', requireAdmin, (req, res) => {
+  const entry = store.markReferenceRemoved(req.params.id, false);
+  if (!entry) throw new ApiError(404, 'Reference not found.');
+  res.json({ reference: entry });
+});
+
+// Hard delete: file + thumbnail + manifest entry.
+app.delete('/api/admin/references/:id', requireAdmin, (req, res) => {
+  const ok = store.deleteReference(req.params.id);
+  if (!ok) throw new ApiError(404, 'Reference not found.');
+  res.json({ ok: true });
 });
 
 app.post(
@@ -358,7 +372,8 @@ app.post(
     if (!data || typeof data !== 'string') throw new ApiError(400, 'No image data provided.');
     let reference;
     try {
-      reference = store.addReference({ name, mime, data });
+      // Record who uploaded it — attribution for a shared/hosted instance.
+      reference = store.addReference({ name, mime, data, ip: req.ip });
     } catch (e) {
       throw new ApiError(400, e.message || 'Could not save the reference image.');
     }
@@ -378,10 +393,12 @@ app.post(
   })
 );
 
+// Removing from the prompt is a SOFT delete: the prompt view hides the
+// reference but the file stays on the server (admin can restore or purge).
 app.delete('/api/references/:id', (req, res) => {
-  const ok = store.deleteReference(req.params.id);
-  if (!ok) throw new ApiError(404, 'Reference not found.');
-  res.json({ ok: true });
+  const entry = store.markReferenceRemoved(req.params.id, true);
+  if (!entry) throw new ApiError(404, 'Reference not found.');
+  res.json({ reference: entry });
 });
 
 // ── On-demand thumbnails ─────────────────────────────────────────────────────
