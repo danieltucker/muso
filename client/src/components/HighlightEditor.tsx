@@ -6,6 +6,8 @@ export interface Suggestion {
   hint?: string;
 }
 
+export type ParamKey = 'aspectRatio' | 'resolution' | 'quality';
+
 interface Props {
   value: string;
   onChange: (value: string) => void;
@@ -16,16 +18,53 @@ interface Props {
   imgNames: Set<string>;
   /** autocomplete entries offered while typing {{… or @… */
   suggestions: Suggestion[];
+  /** current output params, shown in the / menu */
+  params?: Record<ParamKey, string>;
+  /** slash menu: create a new variable */
+  onNewVariable?: () => void;
+  /** slash menu: set an output parameter */
+  onSetParam?: (key: ParamKey, value: string) => void;
 }
 
 /** Backdrop tokenizer: {{variables}} and @image mentions. */
 const TOKEN_RE = /\{\{\s*[A-Za-z0-9_-]+\s*\}\}|(^|[^\w])@([A-Za-z0-9][A-Za-z0-9_-]*)/g;
 const CARET_VAR_RE = /\{\{\s*([A-Za-z0-9_-]*)$/;
 const CARET_MENTION_RE = /(^|[^\w])@([A-Za-z0-9_-]*)$/;
+/** slash command trigger: '/' at the start or after whitespace, followed by a query */
+const CARET_SLASH_RE = /(^|\s)\/([A-Za-z-]*)$/;
+
+const PARAM_VALUES: Record<ParamKey, string[]> = {
+  resolution: ['1K', '1.5K', '2K', '2.5K', '3.5K', '4K', '8K', 'auto'],
+  aspectRatio: ['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9', '1:4', '4:1', '1:8', '8:1', 'auto'],
+  quality: ['low', 'medium', 'high', 'auto'],
+};
+
+const PARAM_LABELS: Record<ParamKey, string> = {
+  resolution: 'Resolution',
+  aspectRatio: 'Aspect ratio',
+  quality: 'Quality',
+};
+
+type SlashView = 'root' | ParamKey;
+
+interface SlashState {
+  /** index of the '/' in the value */
+  start: number;
+  query: string;
+  view: SlashView;
+  index: number;
+}
+
+type SlashItem =
+  | { kind: 'new-variable'; label: string; hint: string }
+  | { kind: 'param'; key: ParamKey; label: string; hint: string }
+  | { kind: 'back'; label: string }
+  | { kind: 'value'; key: ParamKey; value: string; label: string }
+  | { kind: 'var'; name: string; hint?: string }
+  | { kind: 'image'; name: string; hint?: string };
 
 interface AcState {
   kind: 'var' | 'image';
-  /** index in the value where the inserted/replaced text begins */
   start: number;
   query: string;
   index: number;
@@ -33,17 +72,28 @@ interface AcState {
 
 /**
  * A textarea with a synced backdrop layer that highlights {{variables}} (yellow)
- * and @image mentions (cyan), plus autocomplete for both. The textarea text is
- * transparent (caret stays visible); all visible glyphs come from the backdrop,
- * which must share identical metrics with the textarea.
+ * and @image mentions (cyan). Autocomplete fires on {{ and @; typing / opens a
+ * Confluence-style command menu for variables, image mentions and output params.
+ * The textarea text is transparent (caret stays visible); all visible glyphs
+ * come from the backdrop, which must share identical metrics with the textarea.
  */
-export default function HighlightEditor({ value, onChange, placeholder, varNames, imgNames, suggestions }: Props) {
+export default function HighlightEditor({
+  value,
+  onChange,
+  placeholder,
+  varNames,
+  imgNames,
+  suggestions,
+  params,
+  onNewVariable,
+  onSetParam,
+}: Props) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
   const pendingCaret = useRef<number | null>(null);
   const [ac, setAc] = useState<AcState | null>(null);
+  const [slash, setSlash] = useState<SlashState | null>(null);
 
-  // Keep the backdrop scrolled in sync when the value changes programmatically.
   useEffect(() => {
     const ta = textareaRef.current;
     const bd = backdropRef.current;
@@ -79,19 +129,31 @@ export default function HighlightEditor({ value, onChange, placeholder, varNames
     const varMatch = before.match(CARET_VAR_RE);
     if (varMatch) {
       setAc({ kind: 'var', start: pos - varMatch[0].length, query: varMatch[1], index: 0 });
+      setSlash(null);
       return;
     }
     const mentionMatch = before.match(CARET_MENTION_RE);
     if (mentionMatch) {
       const lead = mentionMatch[1] ?? '';
-      // Insertion starts at the '@' itself (the lead character stays put).
       setAc({ kind: 'image', start: pos - (mentionMatch[0].length - lead.length), query: mentionMatch[2], index: 0 });
+      setSlash(null);
+      return;
+    }
+    const slashMatch = before.match(CARET_SLASH_RE);
+    if (slashMatch) {
+      const lead = slashMatch[1] ?? '';
+      const start = pos - (slashMatch[0].length - lead.length);
+      setAc(null);
+      setSlash((prev) =>
+        prev ? { ...prev, query: slashMatch[2], index: 0 } : { start, query: slashMatch[2], view: 'root', index: 0 }
+      );
       return;
     }
     setAc(null);
+    setSlash(null);
   }
 
-  const matches = useMemo(() => {
+  const acMatches = useMemo(() => {
     if (!ac) return [];
     const q = ac.query.toLowerCase();
     return suggestions
@@ -99,7 +161,60 @@ export default function HighlightEditor({ value, onChange, placeholder, varNames
       .slice(0, 8);
   }, [ac, suggestions]);
 
-  function accept(name: string) {
+  /** Flat, grouped slash-menu items for the current view (render order = keyboard order). */
+  const slashGroups = useMemo(() => {
+    if (!slash) return [] as { title: string; items: SlashItem[] }[];
+    const q = slash.query.toLowerCase();
+
+    if (slash.view !== 'root') {
+      // Strip the command word so "/resolution4" still filters to 4K.
+      const view = slash.view;
+      const filtered = q.replace(view === 'aspectRatio' ? 'aspect' : view, '');
+      const values = PARAM_VALUES[view].filter((v) => v.includes(filtered));
+      const items: SlashItem[] = [
+        { kind: 'back', label: '‹ All commands' },
+        ...values.map((v) => ({
+          kind: 'value' as const,
+          key: view,
+          value: v,
+          label: v === 'auto' ? 'Auto' : v,
+        })),
+      ];
+      return [{ title: PARAM_LABELS[view], items }];
+    }
+
+    const groups: { title: string; items: SlashItem[] }[] = [];
+
+    const vars = suggestions
+      .filter((s) => s.kind === 'var' && s.name.toLowerCase().includes(q))
+      .map((s) => ({ kind: 'var' as const, name: s.name, hint: s.hint }));
+    const newVarItem: SlashItem = { kind: 'new-variable', label: 'New variable…', hint: 'create a {{variable}}' };
+    const varItems: SlashItem[] = [];
+    if (onNewVariable && (!q || 'new variable'.includes(q))) varItems.push(newVarItem);
+    varItems.push(...vars);
+    if (varItems.length) groups.push({ title: 'Variables', items: varItems });
+
+    const imgs = suggestions
+      .filter((s) => s.kind === 'image' && (s.name.toLowerCase().includes(q) || (s.hint ?? '').toLowerCase().includes(q)))
+      .map((s) => ({ kind: 'image' as const, name: s.name, hint: s.hint }));
+    if (imgs.length) groups.push({ title: 'Reference images', items: imgs });
+
+    const paramItems: SlashItem[] = (Object.keys(PARAM_VALUES) as ParamKey[])
+      .filter((key) => PARAM_LABELS[key].toLowerCase().includes(q) || key.toLowerCase().includes(q))
+      .map((key) => ({
+        kind: 'param' as const,
+        key,
+        label: PARAM_LABELS[key],
+        hint: params?.[key] && params[key] !== 'auto' ? `now: ${params[key]}` : 'now: Auto',
+      }));
+    if (paramItems.length) groups.push({ title: 'Output', items: paramItems });
+
+    return groups;
+  }, [slash, suggestions, params, onNewVariable]);
+
+  const slashItems = useMemo(() => slashGroups.flatMap((g) => g.items), [slashGroups]);
+
+  function acceptAc(name: string) {
     const ta = textareaRef.current;
     if (!ta || !ac) return;
     const pos = ta.selectionStart ?? value.length;
@@ -107,33 +222,90 @@ export default function HighlightEditor({ value, onChange, placeholder, varNames
     let caret: number;
     if (ac.kind === 'var') {
       next = value.slice(0, ac.start) + `{{${name}}}` + value.slice(pos);
-      caret = ac.start + name.length + 4; // {{name}}
+      caret = ac.start + name.length + 4;
     } else {
       next = value.slice(0, ac.start) + `@${name}` + value.slice(pos);
-      caret = ac.start + name.length + 1; // @name
+      caret = ac.start + name.length + 1;
     }
     onChange(next);
     pendingCaret.current = caret;
     setAc(null);
   }
 
+  /** Replace the "/query" span with `insert` ('' removes it). */
+  function applySlash(insert: string, caretAtEnd: boolean) {
+    const ta = textareaRef.current;
+    if (!ta || !slash) return;
+    const pos = ta.selectionStart ?? value.length;
+    const next = value.slice(0, slash.start) + insert + value.slice(pos);
+    onChange(next);
+    pendingCaret.current = caretAtEnd ? slash.start + insert.length : pos;
+    setSlash(null);
+  }
+
+  function selectSlashItem(item: SlashItem) {
+    if (!slash) return;
+    switch (item.kind) {
+      case 'back':
+        setSlash({ ...slash, view: 'root', query: '', index: 0 });
+        break;
+      case 'param':
+        setSlash({ ...slash, view: item.key, query: '', index: 0 });
+        break;
+      case 'value':
+        onSetParam?.(item.key, item.value);
+        applySlash('', false);
+        break;
+      case 'new-variable':
+        onNewVariable?.();
+        applySlash('', false);
+        break;
+      case 'var':
+        applySlash(`{{${item.name}}}`, true);
+        break;
+      case 'image':
+        applySlash(`@${item.name}`, true);
+        break;
+    }
+  }
+
   function onKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
-    if (!ac || !matches.length) {
-      if (e.key === 'Escape') setAc(null);
+    const menuOpen = slash ? slashItems : acMatches;
+    const isSlash = Boolean(slash);
+    const activeIndex = (slash ?? ac)?.index ?? 0;
+
+    if (!menuOpen || menuOpen.length === 0) {
+      if (e.key === 'Escape') {
+        setAc(null);
+        setSlash(null);
+      }
       return;
     }
+
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setAc({ ...ac, index: (ac.index + 1) % matches.length });
+      moveIndex(1);
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      setAc({ ...ac, index: (ac.index - 1 + matches.length) % matches.length });
+      moveIndex(-1);
     } else if (e.key === 'Enter' || e.key === 'Tab') {
       e.preventDefault();
-      accept(matches[ac.index]?.name ?? matches[0].name);
+      const item = menuOpen[activeIndex] as SlashItem | Suggestion | undefined;
+      if (!item) return;
+      if (isSlash) selectSlashItem(item as SlashItem);
+      else acceptAc((item as Suggestion).name);
     } else if (e.key === 'Escape') {
       e.preventDefault();
       setAc(null);
+      setSlash(null);
+    }
+  }
+
+  function moveIndex(delta: number) {
+    if (slash) {
+      setSlash({ ...slash, index: (slash.index + delta + slashItems.length) % slashItems.length });
+    } else if (ac) {
+      setAc({ ...ac, index: (ac.index + delta + acMatches.length) % acMatches.length });
     }
   }
 
@@ -155,7 +327,6 @@ export default function HighlightEditor({ value, onChange, placeholder, varNames
         </mark>
       );
     } else {
-      // Mention branch: m[1] is the (optional) lead character, m[2] the token.
       if (match[1]) parts.push(match[1]);
       const token = match[2];
       parts.push(
@@ -167,6 +338,8 @@ export default function HighlightEditor({ value, onChange, placeholder, varNames
     lastIndex = start + match[0].length;
   }
   parts.push(value.slice(lastIndex));
+
+  let slashFlatIndex = -1;
 
   return (
     <div className="highlight-editor">
@@ -183,20 +356,72 @@ export default function HighlightEditor({ value, onChange, placeholder, varNames
         onSelect={detectQuery}
         onClick={detectQuery}
         onKeyDown={onKeyDown}
-        onBlur={() => setTimeout(() => setAc(null), 150)}
+        onBlur={() => setTimeout(() => { setAc(null); setSlash(null); }, 150)}
         placeholder={placeholder}
         spellCheck={false}
       />
-      {ac && matches.length > 0 && (
+
+      {slash && slashItems.length > 0 && (
+        <div className="ac-list slash-menu">
+          {slashGroups.map((group) => (
+            <div key={group.title}>
+              <div className="ac-group">{group.title}</div>
+              {group.items.map((item) => {
+                slashFlatIndex += 1;
+                const idx = slashFlatIndex;
+                let label: string;
+                let hint: string | undefined;
+                let mono = false;
+                if (item.kind === 'var') {
+                  label = `{{${item.name}}}`;
+                  hint = item.hint;
+                  mono = true;
+                } else if (item.kind === 'image') {
+                  label = `@${item.name}`;
+                  hint = item.hint;
+                  mono = true;
+                } else if (item.kind === 'param') {
+                  label = item.label;
+                  hint = item.hint;
+                } else if (item.kind === 'value') {
+                  label = item.label;
+                  hint = PARAM_LABELS[item.key];
+                } else if (item.kind === 'back') {
+                  label = item.label;
+                } else {
+                  label = item.label;
+                  hint = item.hint;
+                }
+                return (
+                  <button
+                    type="button"
+                    key={`${item.kind}-${idx}`}
+                    className={`ac-item ${idx === slash.index ? 'active' : ''}`}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      selectSlashItem(item);
+                    }}
+                  >
+                    <span className={mono ? 'ac-mono' : undefined}>{label}</span>
+                    {hint && <span className="ac-hint">{hint}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {ac && acMatches.length > 0 && (
         <div className="ac-list">
-          {matches.map((s, i) => (
+          {acMatches.map((s, i) => (
             <button
               type="button"
               key={`${s.kind}-${s.name}`}
               className={`ac-item ${i === ac.index ? 'active' : ''}`}
               onMouseDown={(e) => {
                 e.preventDefault();
-                accept(s.name);
+                acceptAc(s.name);
               }}
             >
               <code>{s.kind === 'var' ? `{{${s.name}}}` : `@${s.name}`}</code>

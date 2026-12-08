@@ -55,6 +55,7 @@ export default function PromptPanel({
   const [showResolved, setShowResolved] = useState(false);
   const [designerOpen, setDesignerOpen] = useState(false);
   const [recents, setRecents] = useState<RecentPrompt[]>([]);
+  const [varAddSignal, setVarAddSignal] = useState(0);
 
   useEffect(() => {
     api
@@ -90,6 +91,39 @@ export default function PromptPanel({
         params.quality !== 'auto' ||
         String(params.seed ?? '').trim() !== '')
   );
+
+  // Non-default output params shown as little tags under the editor.
+  const paramTags: { key: string; label: string; reset: () => void }[] = [];
+  if (params) {
+    if (params.aspectRatio !== 'auto') {
+      paramTags.push({
+        key: 'aspectRatio',
+        label: params.aspectRatio,
+        reset: () => onParamsChange({ ...params, aspectRatio: 'auto' }),
+      });
+    }
+    if (params.resolution !== 'auto') {
+      paramTags.push({
+        key: 'resolution',
+        label: params.resolution,
+        reset: () => onParamsChange({ ...params, resolution: 'auto' }),
+      });
+    }
+    if (params.quality !== 'auto') {
+      paramTags.push({
+        key: 'quality',
+        label: params.quality,
+        reset: () => onParamsChange({ ...params, quality: 'auto' }),
+      });
+    }
+    if (String(params.seed ?? '').trim() !== '') {
+      paramTags.push({
+        key: 'seed',
+        label: `seed ${params.seed}`,
+        reset: () => onParamsChange({ ...params, seed: '' }),
+      });
+    }
+  }
 
   // Stable previews: re-roll randoms only when a random variable's options/range change.
   const randomKey = useMemo(
@@ -171,9 +205,31 @@ export default function PromptPanel({
           varNames={varNameSet}
           imgNames={imgTokenSet}
           suggestions={suggestions}
+          params={params ? { aspectRatio: params.aspectRatio, resolution: params.resolution, quality: params.quality } : undefined}
+          onNewVariable={() => setVarAddSignal((n) => n + 1)}
+          onSetParam={(key, value) => onParamsChange({ ...params, [key]: value })}
         />
+
+        {paramTags.length > 0 && (
+          <div className="param-tags">
+            {paramTags.map((tag) => (
+              <span className="param-tag" key={tag.key} title="Click ✕ to reset, or fine-tune in Output settings below">
+                {tag.label}
+                <button
+                  type="button"
+                  onClick={tag.reset}
+                  title={`Reset ${tag.key}`}
+                  aria-label={`Reset ${tag.key}`}
+                >
+                  ✕
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+
         <p className="hint">
-          Type {'{{'} for variables, <b>@</b> for uploaded images.
+          Type <b>/</b> for commands · <b>{'{{'}</b> variables · <b>@</b> images
         </p>
 
         {missingVars.length > 0 && (
@@ -237,6 +293,7 @@ export default function PromptPanel({
         missing={missingVars}
         lastRandom={lastRandom}
         notify={notify}
+        addSignal={varAddSignal}
       />
 
       <details className="panel-section" key={`output-${outputDirty}`} open={outputDirty}>

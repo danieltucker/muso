@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Notify, VariableDef, VariableType, Variables } from '../types';
 
 interface Props {
@@ -9,6 +9,8 @@ interface Props {
   missing: string[];
   lastRandom: Record<string, string>;
   notify: Notify;
+  /** bump to open the add-variable panel (used by the / command menu) */
+  addSignal?: number;
 }
 
 export const TYPE_LABELS: Record<VariableType, string> = {
@@ -108,6 +110,7 @@ export default function VariablesSection({
   missing,
   lastRandom,
   notify,
+  addSignal,
 }: Props) {
   const [draft, setDraft] = useState<VariableDef | null>(null);
   const [isNew, setIsNew] = useState(false);
@@ -129,6 +132,12 @@ export default function VariablesSection({
     setQuery('');
     setShowSuggestions(false);
   }
+
+  // Open the add panel when triggered from elsewhere (the / command menu).
+  useEffect(() => {
+    if (addSignal && addSignal > 0) openAdd();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [addSignal]);
 
   function openEdit(def: VariableDef) {
     setDraft({ ...def, options: def.options.length ? [...def.options] : [''], selected: [...def.selected] });
