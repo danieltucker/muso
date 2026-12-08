@@ -441,18 +441,201 @@ textarea {
   justify-content: space-between;
 }
 
+/* ── Highlighted prompt editor ───────────────────────────────────────────── */
+
+.highlight-editor {
+  position: relative;
+  background: var(--panel-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-small);
+}
+
+.highlight-editor:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+/* Both layers must share identical metrics so the caret tracks the glyphs. */
+.highlight-backdrop,
+.highlight-input {
+  font: inherit;
+  line-height: 1.5;
+  padding: 9px 10px;
+  margin: 0;
+  border: 0;
+  width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+.highlight-backdrop {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  color: var(--text);
+  z-index: 0;
+}
+
+.highlight-input {
+  position: relative;
+  z-index: 1;
+  display: block;
+  background: transparent;
+  color: transparent;
+  caret-color: var(--accent);
+  min-height: 130px;
+  resize: vertical;
+  outline: none;
+  /* Hide the scrollbar so both layers wrap identically; wheel/touch still scrolls. */
+  scrollbar-width: none;
+}
+
+.highlight-input::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
+
+.highlight-input::placeholder {
+  color: var(--faint);
+  opacity: 1;
+}
+
+.highlight-input:focus {
+  border: 0;
+  box-shadow: none;
+}
+
+mark.var-highlight {
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
+  color: var(--accent-strong);
+  border-radius: 3px;
+  /* No padding/margin here — it would desync the caret from the glyphs. */
+}
+
 /* ── Variables & prompt library ─────────────────────────────────────────── */
 
-.var-row {
-  display: grid;
-  grid-template-columns: 110px 1fr 28px;
+.var-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  margin-bottom: 6px;
+  background: var(--panel-2);
+}
+
+.var-item-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.var-type {
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--faint);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 1px 7px;
+  white-space: nowrap;
+}
+
+.var-value {
+  font-size: 12.5px;
+  color: var(--muted);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.var-used {
+  font-size: 11px;
+  color: var(--accent);
+  font-style: italic;
+}
+
+.var-desc {
+  font-size: 11.5px;
+  color: var(--faint);
+}
+
+.var-card {
+  background: var(--panel-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  padding: 12px;
+  margin: 8px 0 10px;
+}
+
+.seg {
+  display: flex;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-small);
+  overflow: hidden;
+}
+
+.seg-btn {
+  flex: 1;
+  padding: 7px 4px;
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.seg-btn + .seg-btn {
+  border-left: 1px solid var(--border-strong);
+}
+
+.seg-btn:hover {
+  color: var(--text);
+  background: var(--panel-3);
+}
+
+.seg-btn.active {
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+.opt-row {
+  display: flex;
   gap: 6px;
   margin-bottom: 6px;
+  align-items: center;
 }
-.var-row input {
+
+.opt-row input {
+  flex: 1;
+  min-width: 0;
   padding: 7px 9px;
   font-size: 13px;
-  min-width: 0;
+}
+
+.opt-pick {
+  width: 28px;
+  height: 32px;
+  flex: none;
+  background: transparent;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-small);
+  color: var(--faint);
+  font-size: 13px;
+}
+
+.opt-pick:hover {
+  color: var(--text);
+}
+
+.opt-pick.active {
+  color: var(--accent);
+  border-color: var(--accent);
 }
 
 .var-remove {
@@ -460,6 +643,9 @@ textarea {
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-small);
   color: var(--faint);
+  width: 28px;
+  height: 32px;
+  flex: none;
 }
 .var-remove:hover {
   color: var(--danger);

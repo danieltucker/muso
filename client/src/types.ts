@@ -43,7 +43,24 @@ export interface SavedPrompt {
   updatedAt: string;
 }
 
-export type Variables = Record<string, string>;
+export type VariableType = 'text' | 'select' | 'random' | 'number';
+
+export interface VariableDef {
+  name: string;
+  type: VariableType;
+  /** options for select/random */
+  options: string[];
+  /** text value, selected option (select), or numeric value (number) */
+  value: string;
+  /** number type only */
+  min: number | null;
+  max: number | null;
+  /** number type: pick a random integer in [min, max] each generation */
+  randomizeNumber: boolean;
+  description: string;
+}
+
+export type Variables = VariableDef[];
 
 export interface AssistantMessage {
   role: 'user' | 'assistant';

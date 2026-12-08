@@ -17,6 +17,32 @@ const FILES = {
 
 const HISTORY_LIMIT = 200;
 
+const VARIABLE_TYPES = ['text', 'select', 'random', 'number'];
+
+function toNumberOrNull(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const num = Number(value);
+  return Number.isFinite(num) ? num : null;
+}
+
+function normalizeVariable(item) {
+  if (!item || typeof item !== 'object') return null;
+  const name = String(item.name ?? '').trim();
+  if (!/^[A-Za-z0-9_-]+$/.test(name)) return null;
+  return {
+    name,
+    type: VARIABLE_TYPES.includes(item.type) ? item.type : 'text',
+    options: Array.isArray(item.options)
+      ? item.options.map((o) => String(o)).filter((o) => o.trim() !== '').slice(0, 50)
+      : [],
+    value: String(item.value ?? ''),
+    min: toNumberOrNull(item.min),
+    max: toNumberOrNull(item.max),
+    randomizeNumber: Boolean(item.randomizeNumber),
+    description: String(item.description ?? ''),
+  };
+}
+
 export const DEFAULT_SETTINGS = {
   params: {
     aspectRatio: 'auto',
@@ -83,15 +109,29 @@ export const store = {
     writeJSON(FILES.prompts, this.listPrompts().filter((p) => p.id !== id));
   },
 
-  // ── Prompt variables ──────────────────────────────────────────────────────
+  // ── Prompt variables (typed definitions) ──────────────────────────────────
   getVariables() {
-    return readJSON(FILES.variables, {});
+    const raw = readJSON(FILES.variables, []);
+    if (Array.isArray(raw)) {
+      return raw.map(normalizeVariable).filter(Boolean);
+    }
+    // Legacy format: { name: value } map → migrate to text variables.
+    if (raw && typeof raw === 'object') {
+      return Object.entries(raw)
+        .map(([name, value]) => normalizeVariable({ name, type: 'text', value }))
+        .filter(Boolean);
+    }
+    return [];
   },
 
-  putVariables(map) {
-    const clean = {};
-    for (const [key, value] of Object.entries(map || {})) {
-      if (/^[A-Za-z0-9_-]+$/.test(key)) clean[key] = String(value ?? '');
+  putVariables(list) {
+    const clean = [];
+    const seen = new Set();
+    for (const item of Array.isArray(list) ? list : []) {
+      const def = normalizeVariable(item);
+      if (!def || seen.has(def.name)) continue;
+      seen.add(def.name);
+      clean.push(def);
     }
     writeJSON(FILES.variables, clean);
     return clean;

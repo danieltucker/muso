@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
-import { extractVariables, substitute } from '../template';
+import { buildResolution, extractVariables, rollRandoms, substitute } from '../template';
+import HighlightEditor from './HighlightEditor';
 import PromptDesigner from './PromptDesigner';
+import VariablesSection from './VariablesSection';
 import type { Notify, SavedPrompt, Variables } from '../types';
 
 interface Props {
@@ -10,6 +12,7 @@ interface Props {
   variables: Variables;
   onVariablesChange: (variables: Variables) => void;
   missingVars: string[];
+  lastRandom: Record<string, string>;
   assistantModel?: string;
   notify: Notify;
 }
@@ -20,6 +23,7 @@ export default function PromptPanel({
   variables,
   onVariablesChange,
   missingVars,
+  lastRandom,
   assistantModel,
   notify,
 }: Props) {
@@ -35,6 +39,22 @@ export default function PromptPanel({
   }, []);
 
   const varNames = extractVariables(template);
+
+  // Stable random previews: re-roll only when a random variable's options/range actually change.
+  const randomKey = useMemo(
+    () =>
+      variables
+        .filter((v) => v.type === 'random' || (v.type === 'number' && v.randomizeNumber))
+        .map((v) => `${v.name}:${v.type}:${v.options.join(',')}:${v.min}:${v.max}`)
+        .join(';'),
+    [variables]
+  );
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const previewPicks = useMemo(() => rollRandoms(variables), [randomKey]);
+  const resolvedPreview = useMemo(
+    () => substitute(template, buildResolution(variables, previewPicks).map),
+    [template, variables, previewPicks]
+  );
 
   const refreshPrompts = () =>
     api
@@ -79,51 +99,14 @@ export default function PromptPanel({
     }
   }
 
-  function setVariableValue(key: string, value: string) {
-    onVariablesChange({ ...variables, [key]: value });
-  }
-
-  function renameVariable(oldKey: string, rawNewKey: string) {
-    const newKey = rawNewKey.trim();
-    if (!newKey || newKey === oldKey) return;
-    if (!/^[A-Za-z0-9_-]+$/.test(newKey)) {
-      notify('Variable names may only contain letters, numbers, "-" and "_"', 'error');
-      return;
-    }
-    if (newKey in variables) {
-      notify(`A variable named “${newKey}” already exists`, 'error');
-      return;
-    }
-    const next: Variables = {};
-    for (const [key, value] of Object.entries(variables)) {
-      next[key === oldKey ? newKey : key] = value;
-    }
-    onVariablesChange(next);
-    onTemplateChange(template.replaceAll(`{{${oldKey}}}`, `{{${newKey}}}`));
-  }
-
-  function removeVariable(key: string) {
-    const next = { ...variables };
-    delete next[key];
-    onVariablesChange(next);
-  }
-
-  function addVariable() {
-    let i = 1;
-    let name = `var${i}`;
-    while (name in variables) name = `var${++i}`;
-    onVariablesChange({ ...variables, [name]: '' });
-  }
-
   return (
     <div>
       <section className="panel-section">
         <h3 className="panel-title">Prompt</h3>
-        <textarea
+        <HighlightEditor
           value={template}
-          onChange={(e) => onTemplateChange(e.target.value)}
+          onChange={onTemplateChange}
           placeholder={'Describe the image you want…\n\nUse {{variables}} for parts you reuse — a brand name, a style, a recurring subject.'}
-          spellCheck={false}
         />
         {varNames.length > 0 && (
           <div className="row" style={{ marginTop: 8 }}>
@@ -137,7 +120,7 @@ export default function PromptPanel({
           </div>
         )}
         {missingVars.length > 0 && (
-          <p className="note warn">Missing values for: {missingVars.join(', ')} — add them in Variables below.</p>
+          <p className="note warn">Missing values for: {missingVars.join(', ')} — set them in Variables below.</p>
         )}
         <div className="row" style={{ marginTop: 10 }}>
           <label className="check">
@@ -145,42 +128,20 @@ export default function PromptPanel({
             Show resolved prompt
           </label>
         </div>
-        {showResolved && template.trim() && <pre className="resolved">{substitute(template, variables)}</pre>}
+        {showResolved && template.trim() && <pre className="resolved">{resolvedPreview}</pre>}
       </section>
 
       <PromptDesigner template={template} onUsePrompt={onTemplateChange} assistantModel={assistantModel} notify={notify} />
 
-      <section className="panel-section">
-        <h3 className="panel-title">Variables</h3>
-        {Object.keys(variables).length === 0 && (
-          <p className="note">
-            Variables are key/value pairs substituted into any <code>{'{{variable}}'}</code> in your prompts.
-          </p>
-        )}
-        {Object.entries(variables).map(([key, value]) => (
-          <div className="var-row" key={key}>
-            <input
-              type="text"
-              defaultValue={key}
-              onBlur={(e) => renameVariable(key, e.target.value)}
-              title="Variable name (edit, then click outside to rename)"
-              spellCheck={false}
-            />
-            <input
-              type="text"
-              value={value}
-              onChange={(e) => setVariableValue(key, e.target.value)}
-              placeholder={`Value for ${key}…`}
-            />
-            <button className="var-remove" title="Remove variable" onClick={() => removeVariable(key)}>
-              ✕
-            </button>
-          </div>
-        ))}
-        <button className="btn btn-small" onClick={addVariable}>
-          + Add variable
-        </button>
-      </section>
+      <VariablesSection
+        variables={variables}
+        onChange={onVariablesChange}
+        template={template}
+        onTemplateChange={onTemplateChange}
+        missing={missingVars}
+        lastRandom={lastRandom}
+        notify={notify}
+      />
 
       <details className="panel-section" open>
         <summary className="panel-title panel-summary">Prompt library ({prompts.length})</summary>

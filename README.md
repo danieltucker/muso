@@ -70,12 +70,23 @@ phone browser use **Add to Home Screen** to install it like an app.
 Write a template like:
 
 ```
-A product photo of {{product}} on a marble counter, soft morning light,
-shot on medium format, brand colors: {{brand_colors}}
+A product photo of {{product}} on a marble counter in {{season}},
+soft morning light, brand colors: {{brand_colors}}
 ```
 
-Then define `product` and `brand_colors` in the Variables section of the Prompt
-tab. Variables are saved on the server and reused across all your prompts.
+Variables are typed and configured in the Variables panel (click **+ Add variable**):
+
+| Type     | Behavior                                                                  |
+| -------- | ------------------------------------------------------------------------- |
+| Text     | A free-text value you set.                                                 |
+| Dropdown | Pick one of your options (e.g. season → summer / spring / fall / winter).   |
+| Random   | One option is chosen at random on **every generation** (e.g. weather).      |
+| Number   | A numeric value, optionally randomized within a min–max range.              |
+
+Variables appear highlighted inside the prompt editor, missing values are flagged
+before you generate, and random variables show their last-used value. Renaming a
+variable updates every `{{placeholder}}` in your prompt automatically. Variables
+are saved on the server and reused across all your prompts.
 
 ## Where things are stored
 

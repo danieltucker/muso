@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
-import { extractVariables, substitute } from './template';
+import { buildResolution, extractVariables, rollRandoms, substitute } from './template';
 import { MAX_REFERENCE_IMAGES, processImageFile } from './lib/image';
 import ImagesPanel from './components/ImagesPanel';
 import OutputPanel from './components/OutputPanel';
@@ -25,10 +25,11 @@ export default function App() {
   const [health, setHealth] = useState<Health | null>(null);
   const [params, setParams] = useState<GenParams | null>(null);
   const [template, setTemplate] = useState('');
-  const [variables, setVariables] = useState<Variables>({});
+  const [variables, setVariables] = useState<Variables>([]);
   const [images, setImages] = useState<SourceImage[]>([]);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [current, setCurrent] = useState<HistoryEntry | null>(null);
+  const [lastRandom, setLastRandom] = useState<Record<string, string>>({});
   const [generating, setGenerating] = useState(false);
   const [toast, setToast] = useState<{ id: number; kind: 'info' | 'error'; text: string } | null>(null);
 
@@ -84,22 +85,27 @@ export default function App() {
     return () => clearTimeout(t);
   }, [variables]);
 
-  const missingVars = useMemo(
-    () => extractVariables(template).filter((name) => !String(variables[name] ?? '').trim()),
-    [template, variables]
-  );
+  const missingVars = useMemo(() => {
+    const { missing } = buildResolution(variables);
+    const defined = new Set(variables.map((v) => v.name));
+    const undefinedOnes = extractVariables(template).filter((name) => !defined.has(name));
+    return [...new Set([...missing, ...undefinedOnes])];
+  }, [variables, template]);
 
   const generate = useCallback(async () => {
     if (!params || generating || !template.trim()) return;
     setGenerating(true);
     try {
+      const picks = rollRandoms(variables);
+      const { map } = buildResolution(variables, picks);
       const { entry } = await api.generate({
-        prompt: substitute(template, variables),
+        prompt: substitute(template, map),
         images: images.map(({ mime, data }) => ({ mime, data })),
         params,
       });
       setCurrent(entry);
       setHistory((h) => [entry, ...h]);
+      setLastRandom(picks);
       if (isMobile) setTab('gallery');
       notify('Image generated');
     } catch (e) {
@@ -200,6 +206,7 @@ export default function App() {
                     variables={variables}
                     onVariablesChange={setVariables}
                     missingVars={missingVars}
+                    lastRandom={lastRandom}
                     assistantModel={health?.assistantModel}
                     notify={notify}
                   />
