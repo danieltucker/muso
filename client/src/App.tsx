@@ -383,6 +383,11 @@ export default function App() {
   );
 
   const isFull = tab === 'images' || tab === 'admin';
+  // On phones the stage (current image) sits above the composer on the prompt
+  // tab — but only when there is something to show: a generated image, or an
+  // in-flight generation. Otherwise the composer keeps the full screen.
+  const mobileStage = isMobile && tab === 'prompt' && Boolean(current || generating);
+  const showStage = isFull || !isMobile || mobileStage;
   const showKeyBanner = Boolean(health && !health.openrouter) && !keyBannerDismissed;
 
   return (
@@ -418,7 +423,7 @@ export default function App() {
         </div>
       )}
 
-      <div className={`workspace ${isFull ? 'library-mode' : ''}`}>
+      <div className={`workspace ${isFull ? 'library-mode' : ''} ${mobileStage ? 'stacked' : ''}`}>
         {!isFull && (
           <aside className="side">
             <div className="side-body">
@@ -450,7 +455,7 @@ export default function App() {
           </aside>
         )}
 
-        {(isFull || !isMobile) && (
+        {showStage && (
           <main className="stage-wrap">
             {tab === 'images' ? (
               <ImagesLibrary

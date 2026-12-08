@@ -2229,6 +2229,20 @@ mark.var-highlight-unknown {
     padding: 12px 12px calc(80px + env(safe-area-inset-bottom));
   }
 
+  /* Prompt tab on a phone: the stage stacks above the composer. */
+  .workspace.stacked {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .workspace.stacked > .stage-wrap {
+    order: -1;
+    max-height: 42vh;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  .workspace.stacked .stage-image {
+    max-height: 34vh;
+  }
+
   .bottomnav {
     display: flex;
     position: fixed;
