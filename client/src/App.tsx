@@ -45,17 +45,19 @@ export default function App() {
   const [tab, setTab] = useState<Tab>(tabFromLocation);
 
   // Keep the URL in sync with the active tab. Library params (filters, sort,
-  // view, open image) ride along so switching tabs and coming back keeps them.
+  // view, open image) describe the library view only — on any other tab the
+  // hash is just `#<tab>`, so prompt/admin URLs stay clean. Sort and view come
+  // back via the device preference when the images tab remounts.
   useEffect(() => {
-    const currentTab = hashTab();
-    if (tab === currentTab) return;
-    const query = hashParams().toString();
-    const suffix = query ? `?${query}` : '';
-    const next =
-      tab === 'prompt' && !suffix
-        ? `${window.location.pathname}${window.location.search}`
-        : `#${tab}${suffix}`;
-    window.history.replaceState(null, '', next);
+    const [, query = ''] = window.location.hash.replace(/^#/, '').split('?');
+    const suffix = tab === 'images' && query ? `?${query}` : '';
+    const next = tab === 'prompt' && !suffix ? '' : `#${tab}${suffix}`;
+    if (window.location.hash === next) return;
+    window.history.replaceState(
+      null,
+      '',
+      next === '' ? `${window.location.pathname}${window.location.search}` : next
+    );
   }, [tab]);
 
   // Follow manual hash edits and back/forward navigation.
