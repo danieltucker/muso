@@ -454,17 +454,20 @@ export default function App() {
           <span className="chat-drawer-actions">
             <button
               className="chat-drawer-close"
-              onClick={() => setDesignerKey((k) => k + 1)}
-              aria-label="Start a new chat"
-              title="New chat — clears this conversation"
-            >
-              ↺
-            </button>
-            <button
-              className="chat-drawer-close"
               onClick={() => setDesignerOpen(false)}
               aria-label="Minimize chat"
               title="Minimize — your conversation is kept"
+            >
+              ─
+            </button>
+            <button
+              className="chat-drawer-close"
+              onClick={() => {
+                setDesignerKey((k) => k + 1);
+                setDesignerOpen(false);
+              }}
+              aria-label="Close and end chat"
+              title="Close and end the conversation"
             >
               ✕
             </button>
