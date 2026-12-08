@@ -19,10 +19,12 @@ export default function PromptDesigner({ template, onUsePrompt, notify }: Props)
   const [messages, setMessages] = useState<AssistantMessage[]>([]);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
-  const endRef = useRef<HTMLDivElement>(null);
+  const logRef = useRef<HTMLDivElement>(null);
 
+  // Keep the newest message in view inside the chat window.
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    const log = logRef.current;
+    if (log) log.scrollTop = log.scrollHeight;
   }, [messages, busy]);
 
   function systemPrompt(): string {
@@ -66,7 +68,38 @@ export default function PromptDesigner({ template, onUsePrompt, notify }: Props)
   const hasPrompt = Boolean(template.trim());
 
   return (
-    <div className="designer">
+    <div className="designer-window">
+      <div className="chat-log" ref={logRef}>
+        {messages.length === 0 && (
+          <p className="note designer-empty">
+            Chat with the designer — describe what you’re after, ask for a rewrite, or start with a suggestion below.
+          </p>
+        )}
+        {messages.map((m, i) => (
+          <div key={i} className={`bubble ${m.role}`}>
+            {m.content}
+            {m.role === 'assistant' &&
+              promptBlocks(m.content).map((block, j) => (
+                <div className="prompt-block" key={j}>
+                  <pre>{block}</pre>
+                  <div className="row">
+                    <button className="btn btn-small btn-primary" onClick={() => onUsePrompt(block)}>
+                      Use prompt
+                    </button>
+                    <button
+                      className="btn btn-small"
+                      onClick={() => onUsePrompt(template.trim() ? `${template.trim()}\n\n${block}` : block)}
+                    >
+                      Append
+                    </button>
+                  </div>
+                </div>
+              ))}
+          </div>
+        ))}
+        {busy && <div className="bubble assistant muted">Designing…</div>}
+      </div>
+
       {hasPrompt && (
         <div className="designer-quick">
           <button
@@ -108,46 +141,19 @@ export default function PromptDesigner({ template, onUsePrompt, notify }: Props)
             }
           }}
           placeholder={
-            hasPrompt
-              ? 'Ask for an improvement — e.g. “more cinematic, golden hour”'
-              : 'Write a prompt first, then ask for help here'
+            messages.length > 0
+              ? 'Reply to the designer…'
+              : hasPrompt
+                ? 'Ask for an improvement — e.g. “more cinematic, golden hour”'
+                : 'Write a prompt first, then chat with the designer'
           }
-          aria-label="Ask the prompt designer for an improvement"
+          aria-label="Chat with the prompt designer"
           spellCheck={false}
         />
         <button className="btn btn-primary" onClick={() => send()} disabled={busy || !input.trim()}>
           {busy ? '…' : 'Send'}
         </button>
       </div>
-
-      {(messages.length > 0 || busy) && (
-        <div className="chat-log">
-          {messages.map((m, i) => (
-            <div key={i} className={`bubble ${m.role}`}>
-              {m.content}
-              {m.role === 'assistant' &&
-                promptBlocks(m.content).map((block, j) => (
-                  <div className="prompt-block" key={j}>
-                    <pre>{block}</pre>
-                    <div className="row">
-                      <button className="btn btn-small btn-primary" onClick={() => onUsePrompt(block)}>
-                        Use as prompt
-                      </button>
-                      <button
-                        className="btn btn-small"
-                        onClick={() => onUsePrompt(template.trim() ? `${template.trim()}\n\n${block}` : block)}
-                      >
-                        Append
-                      </button>
-                    </div>
-                  </div>
-                ))}
-            </div>
-          ))}
-          {busy && <div className="bubble assistant muted">Designing…</div>}
-          <div ref={endRef} />
-        </div>
-      )}
     </div>
   );
 }

@@ -118,10 +118,16 @@ export default function VariablesSection({
   const [query, setQuery] = useState('');
   const [showSuggestions, setShowSuggestions] = useState(false);
 
-  const filteredSuggestions = SUGGESTIONS.filter((s) => {
-    const q = query.trim().toLowerCase();
-    if (!q) return true;
-    return s.name.toLowerCase().includes(q) || s.description.toLowerCase().includes(q);
+  // Search covers existing variables first, then starter suggestions.
+  // A leading / or @ is ignored so "/sty" works like the editor's command menu.
+  const normalizedQuery = query.replace(/^[/@\s]+/, '').trim().toLowerCase();
+  const existingMatches = normalizedQuery
+    ? variables.filter((v) => v.name.toLowerCase().includes(normalizedQuery))
+    : [];
+  const presetMatches = SUGGESTIONS.filter((s) => {
+    if (variables.some((v) => v.name === s.name)) return false; // already exists — shown under "Your variables"
+    if (!normalizedQuery) return true;
+    return s.name.toLowerCase().includes(normalizedQuery) || s.description.toLowerCase().includes(normalizedQuery);
   });
 
   function openAdd(prefill?: Partial<VariableDef>) {
@@ -254,31 +260,57 @@ export default function VariablesSection({
         </p>
       )}
 
-      {variables.map((def) => (
-        <div className="var-item" key={def.name}>
-          <div className="var-item-main">
-            <div className="row" style={{ gap: 6 }}>
-              <span className={`chip ${missing.includes(def.name) ? 'warn' : 'accent'}`}>
-                {'{{'}
-                {def.name}
-                {'}}'}
+      {variables.map((def) => {
+        const isMissing = missing.includes(def.name);
+        const metaText =
+          def.type === 'builtin'
+            ? 'Built-in'
+            : isMissing
+              ? def.type === 'select' || def.type === 'multi'
+                ? `${TYPE_LABELS[def.type]} · ${def.options.length} options — pick one`
+                : 'Not set'
+              : `${TYPE_LABELS[def.type]} · ${valuePreview(def)}`;
+        const subParts: string[] = [];
+        if ((def.type === 'random' || (def.type === 'number' && def.randomizeNumber)) && lastRandom[def.name]) {
+          subParts.push(`last: ${lastRandom[def.name]}`);
+        }
+        if (def.description) subParts.push(def.description);
+        return (
+          <div
+            className="var-row-new"
+            key={def.name}
+            role="button"
+            tabIndex={0}
+            title="Click to edit"
+            onClick={() => openEdit(def)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                openEdit(def);
+              }
+            }}
+          >
+            <div className="var-row-main">
+              <span className="var-name-line">
+                <span className={`var-name ${isMissing ? 'warn' : ''}`}>{`{{${def.name}}}`}</span>
+                <span className="var-meta">{metaText}</span>
               </span>
-              <span className="var-type">{TYPE_LABELS[def.type]}</span>
-              <span className="var-value">{valuePreview(def)}</span>
+              {subParts.length > 0 && <span className="var-sub">{subParts.join(' · ')}</span>}
             </div>
-            {(def.type === 'random' || (def.type === 'number' && def.randomizeNumber)) && lastRandom[def.name] && (
-              <span className="var-used">last used: {lastRandom[def.name]}</span>
-            )}
-            {def.description && <span className="var-desc">{def.description}</span>}
+            <button
+              type="button"
+              className="var-delete"
+              title="Delete variable"
+              onClick={(e) => {
+                e.stopPropagation();
+                remove(def);
+              }}
+            >
+              ✕
+            </button>
           </div>
-          <button className="btn btn-small btn-ghost" title="Edit variable" onClick={() => openEdit(def)}>
-            ✎
-          </button>
-          <button className="btn btn-small btn-ghost btn-danger" title="Delete variable" onClick={() => remove(def)}>
-            ✕
-          </button>
-        </div>
-      ))}
+        );
+      })}
 
       {draft ? (
         <div className="var-card">
@@ -465,33 +497,62 @@ export default function VariablesSection({
               }}
               onFocus={() => setShowSuggestions(true)}
               onBlur={() => setTimeout(() => setShowSuggestions(false), 150)}
-              placeholder="Search variables — e.g. season, style, today"
+              placeholder="Find a variable — type a name ( / or @ optional)"
+              spellCheck={false}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && filteredSuggestions.length) {
-                  const s = filteredSuggestions[0];
+                if (e.key !== 'Enter') return;
+                if (existingMatches.length) {
+                  openEdit(existingMatches[0]);
+                } else if (presetMatches.length) {
+                  const s = presetMatches[0];
                   openAdd({ name: s.name, type: s.type, builtin: s.builtin ?? '' });
                 }
               }}
             />
-            {showSuggestions && filteredSuggestions.length > 0 && (
+            {showSuggestions && (existingMatches.length > 0 || presetMatches.length > 0) && (
               <div className="ac-list">
-                {filteredSuggestions.map((s) => (
-                  <button
-                    type="button"
-                    key={s.name}
-                    className="ac-item"
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      openAdd({ name: s.name, type: s.type, builtin: s.builtin ?? '' });
-                    }}
-                  >
-                    <code>{`{{${s.name}}}`}</code>
-                    <span className={`ac-kind ${s.type === 'builtin' ? 'builtin' : 'variable'}`}>
-                      {s.type === 'builtin' ? 'built-in' : 'text'}
-                    </span>
-                    <span className="ac-hint">{s.description}</span>
-                  </button>
-                ))}
+                {existingMatches.length > 0 && (
+                  <div>
+                    <div className="ac-group">Your variables</div>
+                    {existingMatches.map((v) => (
+                      <button
+                        type="button"
+                        key={`existing-${v.name}`}
+                        className="ac-item"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          openEdit(v);
+                        }}
+                      >
+                        <code>{`{{${v.name}}}`}</code>
+                        <span className="ac-kind variable">{TYPE_LABELS[v.type]}</span>
+                        <span className="ac-hint">{valuePreview(v)}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {presetMatches.length > 0 && (
+                  <div>
+                    <div className="ac-group">Suggestions</div>
+                    {presetMatches.map((s) => (
+                      <button
+                        type="button"
+                        key={`preset-${s.name}`}
+                        className="ac-item"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          openAdd({ name: s.name, type: s.type, builtin: s.builtin ?? '' });
+                        }}
+                      >
+                        <code>{`{{${s.name}}}`}</code>
+                        <span className={`ac-kind ${s.type === 'builtin' ? 'builtin' : 'variable'}`}>
+                          {s.type === 'builtin' ? 'built-in' : 'text'}
+                        </span>
+                        <span className="ac-hint">{s.description}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </div>

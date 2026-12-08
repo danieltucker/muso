@@ -694,38 +694,58 @@ mark.var-highlight-unknown {
 
 /* ── Variables & prompt library ─────────────────────────────────────────── */
 
-.var-item {
+/* Variable rows: the whole row is a click target for editing. */
+.var-row-new {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
+  gap: 10px;
+  padding: 10px 12px;
+  min-height: 52px;
   border: 1px solid var(--border);
   border-radius: var(--radius-small);
   margin-bottom: 6px;
   background: var(--panel-2);
+  cursor: pointer;
+  transition:
+    border-color 0.15s,
+    background 0.15s;
+}
+.var-row-new:hover {
+  border-color: var(--border-strong);
+  background: var(--panel-3);
+}
+.var-row-new:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
-.var-item-main {
+.var-row-main {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
 }
 
-.var-type {
-  font-size: 10.5px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--faint);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: 1px 7px;
-  white-space: nowrap;
+.var-name-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
 }
 
-.var-value {
-  font-size: 12.5px;
+.var-name {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  color: var(--accent);
+  flex: none;
+}
+.var-name.warn {
+  color: var(--warn);
+}
+
+.var-meta {
+  font-size: 12px;
   color: var(--muted);
   min-width: 0;
   overflow: hidden;
@@ -733,15 +753,32 @@ mark.var-highlight-unknown {
   white-space: nowrap;
 }
 
-.var-used {
-  font-size: 11px;
-  color: var(--accent);
-  font-style: italic;
-}
-
-.var-desc {
+.var-sub {
   font-size: 11.5px;
   color: var(--faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.var-delete {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--faint);
+  font-size: 13px;
+  transition:
+    color 0.15s,
+    border-color 0.15s,
+    background 0.15s;
+}
+.var-delete:hover {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
+  background: var(--panel-3);
 }
 
 .var-card {
@@ -1428,11 +1465,28 @@ mark.var-highlight-unknown {
   font-size: 12px;
 }
 
-.designer {
+/* The designer is a self-contained chat window: log on top, quick actions
+   and the reply field at the end of the conversation. */
+.designer-window {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   margin-top: 10px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.designer-window .chat-log {
+  margin: 0;
+  min-height: 120px;
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.designer-empty {
+  margin: 4px 2px;
 }
 
 .designer-quick {
@@ -1448,10 +1502,6 @@ mark.var-highlight-unknown {
 .designer-ask input {
   flex: 1;
   min-width: 0;
-}
-
-.designer .chat-log {
-  margin: 0;
 }
 
 .model-row {
