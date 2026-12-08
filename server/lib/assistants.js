@@ -23,7 +23,7 @@ async function errorFromResponse(res, prefix) {
   return message;
 }
 
-export async function assist({ provider = 'gemini', model, system, messages }) {
+export async function assist({ provider = 'gemini', model, system, messages, custom }) {
   if (!Array.isArray(messages) || !messages.length) {
     throw new ApiError(400, 'No messages were sent to the assistant.');
   }
@@ -34,8 +34,10 @@ export async function assist({ provider = 'gemini', model, system, messages }) {
       return assistOpenAI({ model, system, messages });
     case 'anthropic':
       return assistAnthropic({ model, system, messages });
+    case 'openrouter':
+      return assistOpenAICompatible({ model, system, messages, custom });
     default:
-      throw new ApiError(400, `Unknown assistant provider "${provider}". Use gemini, openai or anthropic.`);
+      throw new ApiError(400, `Unknown assistant provider "${provider}". Use gemini, openai, anthropic or openrouter.`);
   }
 }
 
@@ -110,4 +112,48 @@ async function assistAnthropic({ model, system, messages }) {
     .map((block) => block.text)
     .join('');
   return { text: text.trim(), provider: 'anthropic', model };
+}
+
+const DEFAULT_OPENROUTER_BASE = 'https://openrouter.ai/api/v1';
+
+/**
+ * OpenRouter — and any other OpenAI-compatible endpoint. The base URL, model
+ * and API key are configured in the app (stored server-side) or via env vars.
+ */
+async function assistOpenAICompatible({ model, system, messages, custom }) {
+  const apiKey = custom?.apiKey || process.env.OPENROUTER_API_KEY;
+  if (!apiKey) {
+    throw new ApiError(
+      400,
+      'No OpenRouter API key. Paste one in the assistant panel, or set OPENROUTER_API_KEY in .env.'
+    );
+  }
+  if (!model) {
+    throw new ApiError(
+      400,
+      'No assistant model selected for OpenRouter. Set one in the assistant panel, e.g. "anthropic/claude-sonnet-4.5".'
+    );
+  }
+  const baseUrl = String(
+    custom?.baseUrl || process.env.OPENROUTER_BASE_URL || DEFAULT_OPENROUTER_BASE
+  )
+    .trim()
+    .replace(/\/+$/, '');
+
+  const msgs = [];
+  if (system) msgs.push({ role: 'system', content: system });
+  for (const m of messages) {
+    msgs.push({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.content ?? '') });
+  }
+
+  const res = await fetch(`${baseUrl}/chat/completions`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model, messages: msgs }),
+  });
+  if (!res.ok) throw new ApiError(res.status, await errorFromResponse(res, 'OpenRouter assistant request failed'));
+
+  const json = await res.json();
+  const text = json.choices?.[0]?.message?.content || '';
+  return { text: text.trim(), provider: 'openrouter', model };
 }

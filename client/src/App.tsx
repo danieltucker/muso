@@ -180,6 +180,12 @@ export default function App() {
               >
                 Anthropic
               </span>
+              <span
+                className={`provider-chip ${health.providers.openrouter ? 'on' : 'off'}`}
+                title="OpenRouter — prompt assistant"
+              >
+                OpenRouter
+              </span>
             </>
           )}
         </div>

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { extractVariables } from '../template';
-import type { AssistantMessage, Health, Notify } from '../types';
+import type { AssistantMessage, AssistantSettings, Health, Notify } from '../types';
 
 interface Props {
   health: Health | null;
@@ -14,7 +14,10 @@ const PROVIDERS = [
   { id: 'gemini', label: 'Gemini', placeholder: 'gemini-3.8-flash' },
   { id: 'openai', label: 'OpenAI', placeholder: 'gpt-5' },
   { id: 'anthropic', label: 'Anthropic', placeholder: 'claude-sonnet-4-5' },
+  { id: 'openrouter', label: 'OpenRouter', placeholder: 'e.g. anthropic/claude-sonnet-4.5' },
 ];
+
+const DEFAULT_BASE_URL = 'https://openrouter.ai/api/v1';
 
 function promptBlocks(content: string): string[] {
   return [...content.matchAll(/```prompt\s*\n([\s\S]*?)```/g)]
@@ -26,6 +29,12 @@ export default function AssistantPanel({ health, template, onUsePrompt, notify }
   const [provider, setProvider] = useState('gemini');
   const [models, setModels] = useState<Record<string, string>>({});
   const [suggestions, setSuggestions] = useState<string[]>([]);
+  const [custom, setCustom] = useState<AssistantSettings['custom']>({
+    baseUrl: DEFAULT_BASE_URL,
+    hasKey: false,
+  });
+  const [baseUrlDraft, setBaseUrlDraft] = useState(DEFAULT_BASE_URL);
+  const [keyDraft, setKeyDraft] = useState('');
   const [messages, setMessages] = useState<AssistantMessage[]>([]);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
@@ -37,6 +46,11 @@ export default function AssistantPanel({ health, template, onUsePrompt, notify }
         setProvider(settings.settings.assistant.provider);
         setModels(settings.settings.assistant.models);
         setSuggestions(meta.assistantModels);
+        const loaded = settings.settings.assistant.custom;
+        if (loaded) {
+          setCustom(loaded);
+          setBaseUrlDraft(loaded.baseUrl);
+        }
       })
       .catch(() => {});
   }, []);
@@ -53,6 +67,39 @@ export default function AssistantPanel({ health, template, onUsePrompt, notify }
     api
       .putSettings({ assistant: { provider: nextProvider, models: nextModels } })
       .catch(() => {});
+  }
+
+  async function saveBaseUrl() {
+    try {
+      const { settings } = await api.putSettings({ assistant: { custom: { baseUrl: baseUrlDraft } } });
+      setCustom(settings.assistant.custom);
+      setBaseUrlDraft(settings.assistant.custom.baseUrl);
+    } catch (e) {
+      notify((e as Error).message, 'error');
+    }
+  }
+
+  async function saveKey() {
+    const key = keyDraft.trim();
+    if (!key) return;
+    try {
+      const { settings } = await api.putSettings({ assistant: { custom: { apiKey: key } } });
+      setCustom(settings.assistant.custom);
+      setKeyDraft('');
+      notify('OpenRouter key saved on this machine');
+    } catch (e) {
+      notify((e as Error).message, 'error');
+    }
+  }
+
+  async function removeKey() {
+    try {
+      const { settings } = await api.putSettings({ assistant: { custom: { apiKey: null } } });
+      setCustom(settings.assistant.custom);
+      notify('Stored OpenRouter key removed');
+    } catch (e) {
+      notify((e as Error).message, 'error');
+    }
   }
 
   function systemPrompt(): string {
@@ -97,7 +144,13 @@ export default function AssistantPanel({ health, template, onUsePrompt, notify }
   }
 
   const providerInfo = PROVIDERS.find((p) => p.id === provider);
-  const hasKey = health ? Boolean(health.providers[provider]) : false;
+  const hasProviderKey = health ? Boolean(health.providers[provider]) : false;
+
+  const keyPlaceholder = custom.hasKey
+    ? '•••• stored — type to replace'
+    : health?.providers.openrouter
+      ? 'Using OPENROUTER_API_KEY from .env'
+      : 'sk-or-…';
 
   return (
     <div className="chat">
@@ -111,18 +164,19 @@ export default function AssistantPanel({ health, template, onUsePrompt, notify }
                 key={p.id}
                 className={`chip provider-choice ${provider === p.id ? 'active' : ''}`}
                 onClick={() => persistAssistant({ provider: p.id })}
-                title={configured ? `${p.label} is configured` : `${p.label}: no API key in .env`}
+                title={configured ? `${p.label} is configured` : `${p.label}: not configured yet`}
               >
                 {p.label} {configured ? '✓' : '—'}
               </button>
             );
           })}
         </div>
+
         <div className="field">
           <span className="field-label">Model</span>
           <input
             type="text"
-            list="assistant-model-suggestions"
+            list={provider === 'gemini' ? 'assistant-model-suggestions' : undefined}
             value={models[provider] || ''}
             onChange={(e) => persistAssistant({ models: { [provider]: e.target.value } })}
             placeholder={providerInfo?.placeholder}
@@ -133,10 +187,57 @@ export default function AssistantPanel({ health, template, onUsePrompt, notify }
               <option key={s} value={s} />
             ))}
           </datalist>
-          {!hasKey && health && (
-            <span className="note warn">No API key for {providerInfo?.label} — add it to .env to use this provider.</span>
-          )}
         </div>
+
+        {provider === 'openrouter' && (
+          <>
+            <div className="field">
+              <span className="field-label">Base URL</span>
+              <input
+                type="text"
+                value={baseUrlDraft}
+                onChange={(e) => setBaseUrlDraft(e.target.value)}
+                onBlur={saveBaseUrl}
+                onKeyDown={(e) => e.key === 'Enter' && saveBaseUrl()}
+                placeholder={DEFAULT_BASE_URL}
+                spellCheck={false}
+              />
+              <span className="note">Any OpenAI-compatible endpoint works — press Enter to save.</span>
+            </div>
+            <div className="field">
+              <span className="field-label">API key</span>
+              <div className="row">
+                <input
+                  type="password"
+                  value={keyDraft}
+                  onChange={(e) => setKeyDraft(e.target.value)}
+                  onBlur={saveKey}
+                  onKeyDown={(e) => e.key === 'Enter' && saveKey()}
+                  placeholder={keyPlaceholder}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                {custom.hasKey && (
+                  <button className="btn btn-small btn-ghost btn-danger" onClick={removeKey}>
+                    Remove
+                  </button>
+                )}
+              </div>
+              <span className="note">
+                {custom.hasKey
+                  ? 'A key is stored on this machine (server/data — gitignored, never sent to the browser after saving).'
+                  : health?.providers.openrouter
+                    ? 'Falling back to OPENROUTER_API_KEY from .env.'
+                    : 'Paste your OpenRouter key — stored locally on the server, not in the repo.'}
+              </span>
+            </div>
+          </>
+        )}
+
+        {!hasProviderKey && health && provider !== 'openrouter' && (
+          <p className="note warn">No API key for {providerInfo?.label} — add it to .env to use this provider.</p>
+        )}
+
         <div className="row">
           <button className="btn btn-small" onClick={() => send()} disabled={!template.trim() || busy}>
             ✦ Improve current prompt
@@ -173,9 +274,7 @@ export default function AssistantPanel({ health, template, onUsePrompt, notify }
               ))}
           </div>
         ))}
-        {busy && (
-          <div className="bubble assistant muted">Thinking…</div>
-        )}
+        {busy && <div className="bubble assistant muted">Thinking…</div>}
         <div ref={endRef} />
       </div>
 

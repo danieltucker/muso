@@ -33,6 +33,11 @@ export const DEFAULT_SETTINGS = {
       gemini: 'gemini-3.8-flash',
       openai: 'gpt-5',
       anthropic: 'claude-sonnet-4-5',
+      openrouter: '',
+    },
+    custom: {
+      baseUrl: 'https://openrouter.ai/api/v1',
+      apiKey: '',
     },
   },
 };
@@ -113,17 +118,30 @@ export const store = {
       assistant: {
         provider: saved.assistant?.provider || DEFAULT_SETTINGS.assistant.provider,
         models: { ...DEFAULT_SETTINGS.assistant.models, ...(saved.assistant?.models || {}) },
+        custom: { ...DEFAULT_SETTINGS.assistant.custom, ...(saved.assistant?.custom || {}) },
       },
     };
   },
 
   putSettings(patch) {
     const current = this.getSettings();
+    const customPatch = patch.assistant?.custom || {};
+    // apiKey: null clears the stored key; undefined or '' leaves it untouched.
+    let apiKey = current.assistant.custom.apiKey;
+    if (customPatch.apiKey === null) {
+      apiKey = '';
+    } else if (customPatch.apiKey !== undefined && String(customPatch.apiKey) !== '') {
+      apiKey = String(customPatch.apiKey);
+    }
     const next = {
       params: { ...current.params, ...(patch.params || {}) },
       assistant: {
         provider: patch.assistant?.provider || current.assistant.provider,
         models: { ...current.assistant.models, ...(patch.assistant?.models || {}) },
+        custom: {
+          baseUrl: String(customPatch.baseUrl ?? '').trim() || current.assistant.custom.baseUrl,
+          apiKey,
+        },
       },
     };
     writeJSON(FILES.settings, next);
@@ -159,3 +177,17 @@ export const store = {
 };
 
 ensureDirs();
+
+/** Settings shape safe to send to the browser: never includes the stored API key. */
+export function publicSettings(settings) {
+  return {
+    ...settings,
+    assistant: {
+      ...settings.assistant,
+      custom: {
+        baseUrl: settings.assistant.custom.baseUrl,
+        hasKey: Boolean(settings.assistant.custom.apiKey),
+      },
+    },
+  };
+}

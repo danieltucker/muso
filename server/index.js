@@ -5,7 +5,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
-import { store, GENERATED_DIR } from './lib/store.js';
+import { store, publicSettings, GENERATED_DIR } from './lib/store.js';
 import { IMAGE_MODELS, ASSISTANT_MODEL_SUGGESTIONS, ApiError, generateImages } from './lib/gemini.js';
 import { assist } from './lib/assistants.js';
 
@@ -28,6 +28,7 @@ app.get('/api/health', (req, res) => {
       gemini: Boolean(process.env.GEMINI_API_KEY),
       openai: Boolean(process.env.OPENAI_API_KEY),
       anthropic: Boolean(process.env.ANTHROPIC_API_KEY),
+      openrouter: Boolean(process.env.OPENROUTER_API_KEY || store.getSettings().assistant.custom.apiKey),
     },
   });
 });
@@ -132,11 +133,11 @@ app.put('/api/variables', (req, res) => {
 // ── Settings ────────────────────────────────────────────────────────────────
 
 app.get('/api/settings', (req, res) => {
-  res.json({ settings: store.getSettings() });
+  res.json({ settings: publicSettings(store.getSettings()) });
 });
 
 app.put('/api/settings', (req, res) => {
-  res.json({ settings: store.putSettings(req.body || {}) });
+  res.json({ settings: publicSettings(store.putSettings(req.body || {})) });
 });
 
 // ── History ─────────────────────────────────────────────────────────────────
@@ -156,7 +157,14 @@ app.post(
   '/api/assistant',
   wrap(async (req, res) => {
     const { provider, model, system, messages } = req.body || {};
-    const result = await assist({ provider, model, system, messages });
+    // The OpenRouter key/base URL live in server-side settings, never in the request.
+    const result = await assist({
+      provider,
+      model,
+      system,
+      messages,
+      custom: store.getSettings().assistant.custom,
+    });
     res.json(result);
   })
 );

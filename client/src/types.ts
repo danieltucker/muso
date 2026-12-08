@@ -71,6 +71,14 @@ export interface Health {
 export interface AssistantSettings {
   provider: string;
   models: Record<string, string>;
+  custom: { baseUrl: string; hasKey: boolean };
+}
+
+export interface AssistantSettingsInput {
+  provider?: string;
+  models?: Record<string, string>;
+  /** apiKey: string stores a key; null clears it; omit to leave it untouched */
+  custom?: { baseUrl?: string; apiKey?: string | null };
 }
 
 export interface Settings {

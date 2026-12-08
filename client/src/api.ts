@@ -1,5 +1,6 @@
 import type {
   AssistantMessage,
+  AssistantSettingsInput,
   GenParams,
   Health,
   HistoryEntry,
@@ -56,7 +57,7 @@ export const api = {
 
   getSettings: () => request<{ settings: Settings }>('/api/settings'),
 
-  putSettings: (patch: Partial<Settings>) =>
+  putSettings: (patch: { params?: GenParams; assistant?: AssistantSettingsInput }) =>
     request<{ settings: Settings }>('/api/settings', { method: 'PUT', body: JSON.stringify(patch) }),
 
   listHistory: () => request<{ history: HistoryEntry[] }>('/api/history'),

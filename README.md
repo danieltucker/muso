@@ -22,8 +22,11 @@ desktop **and your phone** from the same Wi-Fi network.
 - **Preview & history** — full-size preview, lightbox, download, and a gallery of
   the last 200 generations. "Continue editing" chains generations through the
   Gemini interaction thread for multi-turn edits.
-- **Prompt assistant** — chat with Gemini, OpenAI or Anthropic to refine your
-  prompt. Suggested prompts come back in an apply-with-one-tap block.
+- **Prompt assistant** — chat with Gemini, OpenAI, Anthropic, or **OpenRouter**
+  to refine your prompt. For OpenRouter you set the base URL, model and API key
+  right in the app (the key is stored on this machine, or use `OPENROUTER_API_KEY`
+  in `.env`); any OpenAI-compatible endpoint works. Suggested prompts come back
+  in an apply-with-one-tap block.
 - **Phone-friendly** — responsive layout with bottom navigation, installable as a
   PWA (Add to Home Screen).
 
@@ -32,7 +35,8 @@ desktop **and your phone** from the same Wi-Fi network.
 - Node.js 20+ (built and tested on Node 24)
 - A Google Gemini API key — https://aistudio.google.com/apikey
   (required for generation; also powers the Gemini assistant)
-- Optionally: `OPENAI_API_KEY` and/or `ANTHROPIC_API_KEY` for the other assistants
+- Optionally: `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` for those assistants, or an
+  OpenRouter key (paste it in the app's Assistant tab, or set `OPENROUTER_API_KEY`)
 
 ## Setup
 
