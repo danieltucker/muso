@@ -96,20 +96,17 @@ export default function PromptDesigner({ template, images, onUsePrompt, notify }
     if (urls.length) addAttachments(urls);
   }
 
-  /** Attach one of the user's reference images by fetching + downscaling it. */
-  async function attachReference(img: SourceImage) {
-    setMenuOpen(false);
+  /** Attach a picked server URL (thumb-sourced) by fetching + downscaling it. */
+  async function attachFromUrl(url: string, name = 'image') {
     if (attachments.length >= MAX_ATTACHMENTS) {
       notify(`Up to ${MAX_ATTACHMENTS} images per message`, 'error');
       return;
     }
     try {
-      // Persisted references attach from their 512px thumbnail — no full-size fetch.
-      const source = img.persisted ? thumbUrl(img.url, 'references') : img.url;
-      const dataUrl = await shrinkToDataUrl(source, 768);
+      const dataUrl = await shrinkToDataUrl(url, 768);
       addAttachments([dataUrl]);
     } catch (e) {
-      notify(`Could not attach “${img.name}” — ${(e as Error).message}`, 'error');
+      notify(`Could not attach “${name}” — ${(e as Error).message}`, 'error');
     }
   }
 
@@ -238,14 +235,26 @@ export default function PromptDesigner({ template, images, onUsePrompt, notify }
         <button
           type="button"
           className="designer-attach"
-          onClick={() => setMenuOpen((o) => !o)}
+          onClick={() => fileRef.current?.click()}
           disabled={busy}
-          title="Attach an image"
-          aria-label="Attach an image"
-          aria-expanded={menuOpen}
+          title="Attach an image from this device"
+          aria-label="Attach an image from this device"
         >
           ✚
         </button>
+        {images.length > 0 && (
+          <button
+            type="button"
+            className="designer-attach"
+            onClick={() => setMenuOpen((o) => !o)}
+            disabled={busy}
+            title="Attach one of your reference images"
+            aria-label="Attach a reference image"
+            aria-expanded={menuOpen}
+          >
+            ▣
+          </button>
+        )}
         <input
           type="text"
           value={input}
@@ -274,32 +283,27 @@ export default function PromptDesigner({ template, images, onUsePrompt, notify }
 
         {/* The menu lives inside .designer-ask so its absolute positioning
             anchors to the ask row (the drawer clips anything above it). */}
-        {menuOpen && (
+        {menuOpen && images.length > 0 && (
           <>
             <div className="designer-menu-backdrop" onClick={() => setMenuOpen(false)} />
-            <div className="designer-menu" role="menu" aria-label="Attach an image">
-              <button type="button" role="menuitem" onClick={() => fileRef.current?.click()}>
-                Upload image…
-              </button>
-              {images.length > 0 && (
-                <>
-                  <div className="designer-menu-label">Reference images</div>
-                  <div className="designer-menu-refs">
-                    {images.map((img) => (
-                      <button
-                        type="button"
-                        role="menuitem"
-                        key={img.id}
-                        title={`Attach @${img.token} — ${img.name}`}
-                        onClick={() => void attachReference(img)}
-                      >
-                        <img src={thumbUrl(img.url, 'references')} alt="" loading="lazy" decoding="async" />
-                        <span>@{img.token}</span>
-                      </button>
-                    ))}
-                  </div>
-                </>
-              )}
+            <div className="designer-menu" role="menu" aria-label="Attach a reference image">
+              <div className="designer-menu-label">Reference images</div>
+              <div className="designer-menu-refs">
+                {images.map((img) => (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    key={img.id}
+                    title={`Attach @${img.token} — ${img.name}`}
+                    onClick={() =>
+                      void attachFromUrl(img.persisted ? thumbUrl(img.url, 'references') : img.url, img.name)
+                    }
+                  >
+                    <img src={thumbUrl(img.url, 'references')} alt="" loading="lazy" decoding="async" />
+                    <span>@{img.token}</span>
+                  </button>
+                ))}
+              </div>
             </div>
           </>
         )}
@@ -316,7 +320,6 @@ export default function PromptDesigner({ template, images, onUsePrompt, notify }
           e.target.value = '';
         }}
       />
-
     </>
   );
 }
