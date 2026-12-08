@@ -271,6 +271,38 @@ export default function PromptDesigner({ template, images, onUsePrompt, notify }
         <button className="btn btn-primary" onClick={() => send()} disabled={busy || (!input.trim() && !attachments.length)}>
           {busy ? '…' : 'Send'}
         </button>
+
+        {/* The menu lives inside .designer-ask so its absolute positioning
+            anchors to the ask row (the drawer clips anything above it). */}
+        {menuOpen && (
+          <>
+            <div className="designer-menu-backdrop" onClick={() => setMenuOpen(false)} />
+            <div className="designer-menu" role="menu" aria-label="Attach an image">
+              <button type="button" role="menuitem" onClick={() => fileRef.current?.click()}>
+                Upload image…
+              </button>
+              {images.length > 0 && (
+                <>
+                  <div className="designer-menu-label">Reference images</div>
+                  <div className="designer-menu-refs">
+                    {images.map((img) => (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        key={img.id}
+                        title={`Attach @${img.token} — ${img.name}`}
+                        onClick={() => void attachReference(img)}
+                      >
+                        <img src={thumbUrl(img.url, 'references')} alt="" loading="lazy" decoding="async" />
+                        <span>@{img.token}</span>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          </>
+        )}
       </div>
 
       <input
@@ -285,35 +317,6 @@ export default function PromptDesigner({ template, images, onUsePrompt, notify }
         }}
       />
 
-      {menuOpen && (
-        <>
-          <div className="designer-menu-backdrop" onClick={() => setMenuOpen(false)} />
-          <div className="designer-menu" role="menu" aria-label="Attach an image">
-            <button type="button" role="menuitem" onClick={() => fileRef.current?.click()}>
-              Upload image…
-            </button>
-            {images.length > 0 && (
-              <>
-                <div className="designer-menu-label">Reference images</div>
-                <div className="designer-menu-refs">
-                  {images.map((img) => (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      key={img.id}
-                      title={`Attach @${img.token} — ${img.name}`}
-                      onClick={() => void attachReference(img)}
-                    >
-                      <img src={thumbUrl(img.url, 'references')} alt="" loading="lazy" decoding="async" />
-                      <span>@{img.token}</span>
-                    </button>
-                  ))}
-                </div>
-              </>
-            )}
-          </div>
-        </>
-      )}
     </>
   );
 }
