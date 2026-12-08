@@ -936,6 +936,7 @@ mark.var-highlight-unknown {
   border: 1px solid var(--border);
   aspect-ratio: 1;
   background: var(--panel-2);
+  cursor: zoom-in;
 }
 .thumb img {
   width: 100%;
@@ -1918,6 +1919,81 @@ mark.var-highlight-unknown {
   flex-wrap: wrap;
   color: var(--muted);
   font-size: 12.5px;
+}
+
+/* ── Reference-image zoom viewer ─────────────────────────────────────────── */
+
+.zoom-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  background: rgba(5, 6, 8, 0.94);
+  display: flex;
+  flex-direction: column;
+  touch-action: none; /* pinch/pan gestures stay ours, page never zooms */
+  overscroll-behavior: contain;
+  cursor: zoom-in;
+}
+.zoom-viewer.zoomed {
+  cursor: grab;
+}
+
+.zoom-viewer-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 16px;
+}
+
+.zoom-viewer-wrap {
+  will-change: transform;
+}
+
+.zoom-viewer img {
+  display: block;
+  max-width: min(1100px, 92vw);
+  max-height: calc(100vh - 110px);
+  border-radius: var(--radius-small);
+  user-select: none;
+  -webkit-user-drag: none;
+  pointer-events: none; /* drags land on the viewer, not the image */
+}
+
+.zoom-viewer-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 10px 16px 14px;
+  color: var(--muted);
+  font-size: 12.5px;
+  text-align: center;
+}
+.zoom-viewer-name code {
+  color: #9fdcff;
+}
+
+.zoom-viewer-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+.zoom-viewer-close:hover {
+  background: rgba(255, 255, 255, 0.2);
 }
 
 /* ── Toast ──────────────────────────────────────────────────────────────── */

@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { api } from '../api';
 import { MAX_REFERENCE_IMAGES, processImageFile } from '../lib/image';
+import ImageViewer from './ImageViewer';
 import type { Notify, SourceImage } from '../types';
 
 interface Props {
@@ -13,6 +14,7 @@ export default function ImagesPanel({ images, onImagesChange, notify }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragOver, setDragOver] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [zoomed, setZoomed] = useState<SourceImage | null>(null);
 
   async function addFiles(list: FileList | File[] | null) {
     if (!list) return;
@@ -113,11 +115,22 @@ export default function ImagesPanel({ images, onImagesChange, notify }: Props) {
           <>
             <div className="thumb-grid">
               {images.map((img) => (
-                <div className="thumb" key={img.id} title={`${img.name} — reference it as @${img.token}`}>
+                <div
+                  className="thumb"
+                  key={img.id}
+                  title={`${img.name} — click to zoom · reference it as @${img.token}`}
+                  onClick={() => setZoomed(img)}
+                >
                   <img src={img.url} alt={img.name} />
                   {img.nsfw && <span className="nsfw-badge" title="Flagged as NSFW">⚠</span>}
                   <span className="thumb-token">{`@${img.token}`}</span>
-                  <button title="Remove" onClick={() => removeImage(img)}>
+                  <button
+                    title="Remove"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      removeImage(img);
+                    }}
+                  >
                     ✕
                   </button>
                 </div>
@@ -144,6 +157,8 @@ export default function ImagesPanel({ images, onImagesChange, notify }: Props) {
           </>
         )}
       </section>
+
+      {zoomed && <ImageViewer image={zoomed} onClose={() => setZoomed(null)} />}
     </div>
   );
 }
