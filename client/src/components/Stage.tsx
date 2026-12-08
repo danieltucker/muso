@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { formatWhen, paramSummary, shortModel } from '../lib/format';
 import { thumbUrl } from '../lib/thumb';
+import ImageViewer from './ImageViewer';
 import type { HistoryEntry } from '../types';
 
 interface Props {
@@ -23,8 +24,12 @@ export default function Stage({
   onDelete,
 }: Props) {
   const [activeFile, setActiveFile] = useState(0);
+  const [zoomed, setZoomed] = useState(false);
 
-  useEffect(() => setActiveFile(0), [current?.id]);
+  useEffect(() => {
+    setActiveFile(0);
+    setZoomed(false);
+  }, [current?.id]);
 
   const activeImage = current?.images[activeFile] || current?.images[0];
 
@@ -38,7 +43,22 @@ export default function Stage({
         </div>
       ) : current && activeImage ? (
         <>
-          <img className="stage-image" src={activeImage.url} alt="Generated image" />
+          <img
+            className="stage-image"
+            src={activeImage.url}
+            alt="Generated image"
+            title="Click to zoom"
+            role="button"
+            tabIndex={0}
+            aria-label="Zoom the generated image"
+            onClick={() => setZoomed(true)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                setZoomed(true);
+              }
+            }}
+          />
           {current.images.length > 1 && (
             <div className="row stage-files">
               {current.images.map((file, i) => (
@@ -88,6 +108,12 @@ export default function Stage({
               </button>
             </div>
           </div>
+          {zoomed && (
+            <ImageViewer
+              image={{ url: activeImage.url, name: current.description || 'Generated image' }}
+              onClose={() => setZoomed(false)}
+            />
+          )}
         </>
       ) : (
         <div className="stage-empty">

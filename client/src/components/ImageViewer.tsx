@@ -1,8 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import type { SourceImage } from '../types';
+
+/** Anything the viewer can show: a reference image, a library entry, or a stage image. */
+interface ZoomImage {
+  url: string;
+  name: string;
+  token?: string;
+}
 
 interface Props {
-  image: SourceImage;
+  image: ZoomImage;
   onClose: () => void;
 }
 
@@ -170,7 +176,13 @@ export default function ImageViewer({ image, onClose }: Props) {
       </div>
       <div className="zoom-viewer-bar">
         <span className="zoom-viewer-name">
-          {image.name} · <code>@{image.token}</code>
+          {image.name}
+          {image.token ? (
+            <>
+              {' · '}
+              <code>@{image.token}</code>
+            </>
+          ) : null}
         </span>
         <span className="zoom-viewer-hint">
           {scale > 1 ? 'drag to pan · double-click or double-tap to reset' : 'scroll or pinch to zoom · double-click to zoom in'}
