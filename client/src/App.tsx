@@ -1,21 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
 import { extractVariables, substitute } from './template';
-import AssistantPanel from './components/AssistantPanel';
+import { MAX_REFERENCE_IMAGES, processImageFile } from './lib/image';
 import ImagesPanel from './components/ImagesPanel';
-import ModelPanel from './components/ModelPanel';
+import OutputPanel from './components/OutputPanel';
 import PromptPanel from './components/PromptPanel';
 import Stage from './components/Stage';
 import { useMediaQuery } from './components/ui';
-import type { GenParams, Health, HistoryEntry, ImageModel, SourceImage, Variables } from './types';
+import type { GenParams, Health, HistoryEntry, SourceImage, Variables } from './types';
 
-type Tab = 'prompt' | 'images' | 'model' | 'assistant' | 'gallery';
+type Tab = 'prompt' | 'images' | 'output' | 'gallery';
 
 const TABS: { id: Tab; label: string; glyph: string }[] = [
   { id: 'prompt', label: 'Prompt', glyph: '✎' },
   { id: 'images', label: 'Images', glyph: '▣' },
-  { id: 'model', label: 'Model', glyph: '⚙' },
-  { id: 'assistant', label: 'Assistant', glyph: '✦' },
+  { id: 'output', label: 'Output', glyph: '⚙' },
   { id: 'gallery', label: 'Gallery', glyph: '▦' },
 ];
 
@@ -24,14 +23,12 @@ export default function App() {
   const [tab, setTab] = useState<Tab>('prompt');
 
   const [health, setHealth] = useState<Health | null>(null);
-  const [models, setModels] = useState<ImageModel[]>([]);
   const [params, setParams] = useState<GenParams | null>(null);
   const [template, setTemplate] = useState('');
   const [variables, setVariables] = useState<Variables>({});
   const [images, setImages] = useState<SourceImage[]>([]);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [current, setCurrent] = useState<HistoryEntry | null>(null);
-  const [threadId, setThreadId] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
   const [toast, setToast] = useState<{ id: number; kind: 'info' | 'error'; text: string } | null>(null);
 
@@ -51,15 +48,13 @@ export default function App() {
   useEffect(() => {
     (async () => {
       try {
-        const [healthRes, modelsRes, settingsRes, variablesRes, historyRes] = await Promise.all([
+        const [healthRes, settingsRes, variablesRes, historyRes] = await Promise.all([
           api.health(),
-          api.models(),
           api.getSettings(),
           api.getVariables(),
           api.listHistory(),
         ]);
         setHealth(healthRes);
-        setModels(modelsRes.models);
         setParams(settingsRes.settings.params);
         setVariables(variablesRes.variables);
         setHistory(historyRes.history);
@@ -71,7 +66,7 @@ export default function App() {
     })();
   }, [notify]);
 
-  // Debounced persistence of model params and variables
+  // Debounced persistence of output parameters
   useEffect(() => {
     if (!loadedRef.current || !params) return;
     const t = setTimeout(() => {
@@ -80,6 +75,7 @@ export default function App() {
     return () => clearTimeout(t);
   }, [params]);
 
+  // Debounced persistence of variables
   useEffect(() => {
     if (!loadedRef.current) return;
     const t = setTimeout(() => {
@@ -93,8 +89,6 @@ export default function App() {
     [template, variables]
   );
 
-  const modelNames = useMemo(() => Object.fromEntries(models.map((m) => [m.id, m.name])), [models]);
-
   const generate = useCallback(async () => {
     if (!params || generating || !template.trim()) return;
     setGenerating(true);
@@ -103,11 +97,9 @@ export default function App() {
         prompt: substitute(template, variables),
         images: images.map(({ mime, data }) => ({ mime, data })),
         params,
-        previousInteractionId: threadId,
       });
       setCurrent(entry);
       setHistory((h) => [entry, ...h]);
-      if (entry.interactionId) setThreadId(entry.interactionId);
       if (isMobile) setTab('gallery');
       notify('Image generated');
     } catch (e) {
@@ -115,7 +107,7 @@ export default function App() {
     } finally {
       setGenerating(false);
     }
-  }, [params, generating, template, variables, images, threadId, isMobile, notify]);
+  }, [params, generating, template, variables, images, isMobile, notify]);
 
   const deleteHistory = useCallback(
     async (id: string) => {
@@ -130,23 +122,28 @@ export default function App() {
     [notify]
   );
 
-  const continueEditing = useCallback(
-    (entry: HistoryEntry) => {
-      if (!entry.interactionId) return;
-      setThreadId(entry.interactionId);
-      setTab('prompt');
-      notify('Next generation will continue editing that image');
+  const useAsReference = useCallback(
+    async (entry: HistoryEntry) => {
+      const first = entry.images[0];
+      if (!first) return;
+      if (images.length >= MAX_REFERENCE_IMAGES) {
+        notify(`The limit is ${MAX_REFERENCE_IMAGES} reference images`, 'error');
+        return;
+      }
+      try {
+        const res = await fetch(first.url);
+        if (!res.ok) throw new Error('Could not fetch the image');
+        const blob = await res.blob();
+        const file = new File([blob], first.file, { type: first.mime || blob.type });
+        const processed = await processImageFile(file);
+        setImages((prev) => [...prev, processed]);
+        setTab('images');
+        notify('Added to reference images');
+      } catch (e) {
+        notify((e as Error).message, 'error');
+      }
     },
-    [notify]
-  );
-
-  const usePromptFromAssistant = useCallback(
-    (prompt: string) => {
-      setTemplate(prompt);
-      setTab('prompt');
-      notify('Prompt updated from the assistant');
-    },
-    [notify]
+    [images.length, notify]
   );
 
   const activeTab: Tab = !isMobile && tab === 'gallery' ? 'prompt' : tab;
@@ -164,29 +161,16 @@ export default function App() {
         </div>
         <div className="providers">
           {health && (
-            <>
-              <span
-                className={`provider-chip ${health.providers.gemini ? 'on' : 'warn'}`}
-                title="Gemini — required for image generation"
-              >
-                Gemini
-              </span>
-              <span className={`provider-chip ${health.providers.openai ? 'on' : 'off'}`} title="OpenAI — prompt assistant">
-                OpenAI
-              </span>
-              <span
-                className={`provider-chip ${health.providers.anthropic ? 'on' : 'off'}`}
-                title="Anthropic — prompt assistant"
-              >
-                Anthropic
-              </span>
-              <span
-                className={`provider-chip ${health.providers.openrouter ? 'on' : 'off'}`}
-                title="OpenRouter — prompt assistant"
-              >
-                OpenRouter
-              </span>
-            </>
+            <span
+              className={`provider-chip ${health.openrouter ? 'on' : 'warn'}`}
+              title={
+                health.openrouter
+                  ? `OpenRouter — image: ${health.imageModel} · designer: ${health.assistantModel}`
+                  : 'OPENROUTER_API_KEY is not set — add it to .env and restart the server'
+              }
+            >
+              OpenRouter {health.openrouter ? '✓' : '✗ no key'}
+            </span>
           )}
         </div>
       </header>
@@ -216,31 +200,21 @@ export default function App() {
                     variables={variables}
                     onVariablesChange={setVariables}
                     missingVars={missingVars}
+                    assistantModel={health?.assistantModel}
                     notify={notify}
                   />
                 ) : (
                   <p className="note">Loading…</p>
                 ))}
               {activeTab === 'images' && <ImagesPanel images={images} onImagesChange={setImages} notify={notify} />}
-              {activeTab === 'model' &&
+              {activeTab === 'output' &&
                 (params ? (
-                  <ModelPanel models={models} params={params} onParamsChange={setParams} />
+                  <OutputPanel params={params} onParamsChange={setParams} imageModel={health?.imageModel} />
                 ) : (
                   <p className="note">Loading…</p>
                 ))}
-              {activeTab === 'assistant' && (
-                <AssistantPanel health={health} template={template} onUsePrompt={usePromptFromAssistant} notify={notify} />
-              )}
             </div>
             <div className="side-foot">
-              {threadId && (
-                <div className="chip accent thread-chip">
-                  <span>Continuing thread {threadId.slice(0, 8)}…</span>
-                  <button title="Stop continuing the thread" onClick={() => setThreadId(null)}>
-                    ✕
-                  </button>
-                </div>
-              )}
               <button
                 className="btn btn-primary generate-btn"
                 onClick={generate}
@@ -257,10 +231,9 @@ export default function App() {
             <Stage
               current={current}
               generating={generating}
-              generatingModelName={models.find((m) => m.id === params?.model)?.name || params?.model || 'Nano Banana'}
+              generatingModel={health?.imageModel || ''}
               history={history}
-              modelNames={modelNames}
-              onContinue={continueEditing}
+              onUseAsReference={useAsReference}
               onDelete={deleteHistory}
             />
           </main>

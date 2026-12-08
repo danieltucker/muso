@@ -235,6 +235,23 @@ code {
   font-weight: 600;
 }
 
+.panel-title-sub {
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--faint);
+  margin-left: 8px;
+  font-size: 10.5px;
+}
+
+.panel-summary {
+  cursor: pointer;
+  user-select: none;
+}
+.panel-summary:hover {
+  color: var(--muted);
+}
+
 textarea,
 input[type='text'],
 select {

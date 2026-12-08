@@ -5,9 +5,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
-import { store, publicSettings, GENERATED_DIR } from './lib/store.js';
-import { IMAGE_MODELS, ASSISTANT_MODEL_SUGGESTIONS, ApiError, generateImages } from './lib/gemini.js';
-import { assist } from './lib/assistants.js';
+import { store, GENERATED_DIR } from './lib/store.js';
+import { ApiError, openRouterConfig, generateImages, designPrompt } from './lib/openrouter.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CLIENT_DIST = path.resolve(__dirname, '..', 'client', 'dist');
@@ -19,24 +18,22 @@ app.use(express.json({ limit: '64mb' }));
 // Small helper so async handlers funnel errors through the middleware.
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
+const EXT_BY_MIME = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/webp': 'webp',
+  'image/svg+xml': 'svg',
+};
+
 // ── Meta ────────────────────────────────────────────────────────────────────
 
 app.get('/api/health', (req, res) => {
+  const config = openRouterConfig();
   res.json({
     ok: true,
-    providers: {
-      gemini: Boolean(process.env.GEMINI_API_KEY),
-      openai: Boolean(process.env.OPENAI_API_KEY),
-      anthropic: Boolean(process.env.ANTHROPIC_API_KEY),
-      openrouter: Boolean(process.env.OPENROUTER_API_KEY || store.getSettings().assistant.custom.apiKey),
-    },
-  });
-});
-
-app.get('/api/models', (req, res) => {
-  res.json({
-    models: IMAGE_MODELS,
-    assistantModels: ASSISTANT_MODEL_SUGGESTIONS,
+    openrouter: Boolean(config.apiKey),
+    imageModel: config.imageModel,
+    assistantModel: config.assistantModel,
   });
 });
 
@@ -45,29 +42,23 @@ app.get('/api/models', (req, res) => {
 app.post(
   '/api/generate',
   wrap(async (req, res) => {
-    const { prompt, images = [], params = {}, previousInteractionId = null } = req.body || {};
+    const { prompt, images = [], params = {} } = req.body || {};
 
     if (!prompt || !String(prompt).trim()) throw new ApiError(400, 'Prompt is empty — write something first.');
-    if (images.length > 14) throw new ApiError(400, 'Nano Banana supports at most 14 reference images.');
+    if (images.length > 14) throw new ApiError(400, 'At most 14 reference images are supported.');
 
     const result = await generateImages({
       prompt: String(prompt),
       images: images.map((img) => ({ mime: img.mime, data: img.data })),
       params,
-      previousInteractionId,
     });
 
     if (!result.images.length) {
-      throw new ApiError(
-        502,
-        result.text
-          ? `The model returned text instead of an image: ${result.text.slice(0, 300)}`
-          : 'The model returned no image. Try rephrasing the prompt.'
-      );
+      throw new ApiError(502, 'OpenRouter returned no images. Try rephrasing the prompt or check the model in .env.');
     }
 
     const files = result.images.map((img) => {
-      const ext = img.mime === 'image/jpeg' ? 'jpg' : 'png';
+      const ext = EXT_BY_MIME[img.mime] || 'png';
       const name = `${Date.now()}-${crypto.randomUUID().slice(0, 8)}.${ext}`;
       fs.writeFileSync(path.join(GENERATED_DIR, name), Buffer.from(img.data, 'base64'));
       return { file: name, url: `/generated/${name}`, mime: img.mime };
@@ -76,12 +67,11 @@ app.post(
     const entry = {
       id: crypto.randomUUID(),
       createdAt: new Date().toISOString(),
-      model: params.model || 'gemini-nano-banana-3',
+      model: openRouterConfig().imageModel,
       prompt: String(prompt),
       params,
       images: files,
-      interactionId: result.interactionId,
-      notes: result.text || '',
+      cost: result.cost,
     };
     store.addHistory(entry);
 
@@ -130,14 +120,14 @@ app.put('/api/variables', (req, res) => {
   res.json({ variables });
 });
 
-// ── Settings ────────────────────────────────────────────────────────────────
+// ── Settings (output parameters) ────────────────────────────────────────────
 
 app.get('/api/settings', (req, res) => {
-  res.json({ settings: publicSettings(store.getSettings()) });
+  res.json({ settings: store.getSettings() });
 });
 
 app.put('/api/settings', (req, res) => {
-  res.json({ settings: publicSettings(store.putSettings(req.body || {})) });
+  res.json({ settings: store.putSettings(req.body || {}) });
 });
 
 // ── History ─────────────────────────────────────────────────────────────────
@@ -151,20 +141,13 @@ app.delete('/api/history/:id', (req, res) => {
   res.json({ ok: true });
 });
 
-// ── Prompt assistant ────────────────────────────────────────────────────────
+// ── Prompt designer ─────────────────────────────────────────────────────────
 
 app.post(
   '/api/assistant',
   wrap(async (req, res) => {
-    const { provider, model, system, messages } = req.body || {};
-    // The OpenRouter key/base URL live in server-side settings, never in the request.
-    const result = await assist({
-      provider,
-      model,
-      system,
-      messages,
-      custom: store.getSettings().assistant.custom,
-    });
+    const { system, messages } = req.body || {};
+    const result = await designPrompt({ system, messages });
     res.json(result);
   })
 );
@@ -206,7 +189,12 @@ app.use((err, req, res, next) => {
 });
 
 app.listen(PORT, () => {
+  const config = openRouterConfig();
   console.log(`\n  Musō 夢想 — image studio`);
   console.log(`  → http://localhost:${PORT}`);
-  console.log(`  (open http://<this-mac's-LAN-ip>:${PORT} on your phone)\n`);
+  console.log(`  (open http://<this-mac's-LAN-ip>:${PORT} on your phone)`);
+  console.log(`  image model:    ${config.imageModel}`);
+  console.log(`  designer model: ${config.assistantModel}`);
+  if (!config.apiKey) console.log(`  ⚠ OPENROUTER_API_KEY is not set — add it to .env`);
+  console.log('');
 });

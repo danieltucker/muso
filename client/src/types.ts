@@ -8,26 +8,14 @@ export interface SourceImage {
   url: string;
 }
 
-export interface ImageModel {
-  id: string;
-  name: string;
-  badge?: string;
-  description: string;
-  sizes: string[];
-  newRatios: boolean;
-  transparency: boolean;
-  thinking: boolean;
-  grounding: boolean;
-}
-
 export interface GenParams {
-  model: string;
   aspectRatio: string;
-  imageSize: string;
-  mimeType: string;
+  resolution: string;
+  quality: string;
+  outputFormat: string;
   background: string;
-  thinkingLevel: string;
-  grounding: boolean;
+  n: number;
+  seed: string;
 }
 
 export interface HistoryFile {
@@ -43,8 +31,7 @@ export interface HistoryEntry {
   prompt: string;
   params: GenParams;
   images: HistoryFile[];
-  interactionId: string | null;
-  notes: string;
+  cost: number | null;
 }
 
 export interface SavedPrompt {
@@ -65,25 +52,13 @@ export interface AssistantMessage {
 
 export interface Health {
   ok: boolean;
-  providers: Record<string, boolean>;
-}
-
-export interface AssistantSettings {
-  provider: string;
-  models: Record<string, string>;
-  custom: { baseUrl: string; hasKey: boolean };
-}
-
-export interface AssistantSettingsInput {
-  provider?: string;
-  models?: Record<string, string>;
-  /** apiKey: string stores a key; null clears it; omit to leave it untouched */
-  custom?: { baseUrl?: string; apiKey?: string | null };
+  openrouter: boolean;
+  imageModel: string;
+  assistantModel: string;
 }
 
 export interface Settings {
   params: GenParams;
-  assistant: AssistantSettings;
 }
 
 export type Notify = (text: string, kind?: 'info' | 'error') => void;

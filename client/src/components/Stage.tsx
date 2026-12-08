@@ -1,13 +1,12 @@
 import { useEffect, useState } from 'react';
-import type { HistoryEntry } from '../types';
+import type { GenParams, HistoryEntry } from '../types';
 
 interface Props {
   current: HistoryEntry | null;
   generating: boolean;
-  generatingModelName: string;
+  generatingModel: string;
   history: HistoryEntry[];
-  modelNames: Record<string, string>;
-  onContinue: (entry: HistoryEntry) => void;
+  onUseAsReference: (entry: HistoryEntry) => void;
   onDelete: (id: string) => void;
 }
 
@@ -24,13 +23,28 @@ function formatWhen(iso: string): string {
   }
 }
 
+function paramSummary(params: GenParams | undefined): string {
+  if (!params) return '';
+  const bits: string[] = [];
+  if (params.aspectRatio && params.aspectRatio !== 'auto') bits.push(params.aspectRatio);
+  if (params.resolution && params.resolution !== 'auto') bits.push(params.resolution);
+  if (params.quality && params.quality !== 'auto') bits.push(params.quality);
+  if (params.outputFormat && params.outputFormat !== 'auto') bits.push(params.outputFormat.toUpperCase());
+  if (params.background && params.background !== 'auto') bits.push(params.background);
+  if (params.n > 1) bits.push(`${params.n} images`);
+  return bits.join(' · ');
+}
+
+function shortModel(model: string): string {
+  return model.includes('/') ? model.split('/')[1] : model;
+}
+
 export default function Stage({
   current,
   generating,
-  generatingModelName,
+  generatingModel,
   history,
-  modelNames,
-  onContinue,
+  onUseAsReference,
   onDelete,
 }: Props) {
   const [activeFile, setActiveFile] = useState(0);
@@ -53,8 +67,8 @@ export default function Stage({
         {generating ? (
           <div className="stage-loading">
             <div className="spinner" />
-            <p>Generating with {generatingModelName}…</p>
-            <p className="muted">Nano Banana usually takes 10–60 seconds.</p>
+            <p>Generating with {shortModel(generatingModel)}…</p>
+            <p className="muted">This usually takes 10–60 seconds.</p>
           </div>
         ) : current && activeImage ? (
           <>
@@ -79,31 +93,29 @@ export default function Stage({
             )}
             <div className="stage-meta">
               <div className="stage-meta-info">
-                <span className="chip accent">{modelNames[current.model] || current.model}</span>
-                <span>
-                  {current.params?.aspectRatio} · {current.params?.imageSize} ·{' '}
-                  {current.params?.mimeType === 'image/jpeg' ? 'JPEG' : 'PNG'}
-                  {current.params?.background && current.params.background !== 'auto'
-                    ? ` · ${current.params.background}`
-                    : ''}
+                <span className="chip accent" title={current.model}>
+                  {shortModel(current.model)}
                 </span>
+                {paramSummary(current.params) && <span>{paramSummary(current.params)}</span>}
+                {typeof current.cost === 'number' && current.cost > 0 && <span>${current.cost.toFixed(3)}</span>}
                 <span>{formatWhen(current.createdAt)}</span>
               </div>
               <div className="row">
                 <a className="btn btn-small" href={activeImage.url} download={activeImage.file}>
                   Download
                 </a>
-                {current.interactionId && (
-                  <button className="btn btn-small" onClick={() => onContinue(current)} title="Keep editing this image in the same thread">
-                    Continue editing
-                  </button>
-                )}
+                <button
+                  className="btn btn-small"
+                  onClick={() => onUseAsReference(current)}
+                  title="Add this image to your reference images for follow-up edits"
+                >
+                  Use as reference
+                </button>
                 <button className="btn btn-small btn-ghost btn-danger" onClick={() => onDelete(current.id)}>
                   Delete
                 </button>
               </div>
             </div>
-            {current.notes && <p className="note stage-notes">{current.notes}</p>}
           </>
         ) : (
           <div className="stage-empty">
@@ -125,28 +137,34 @@ export default function Stage({
             {history.map((entry) => {
               const first = entry.images[0];
               if (!first) return null;
+              const badge = [
+                entry.params?.resolution && entry.params.resolution !== 'auto' ? entry.params.resolution : '',
+                typeof entry.cost === 'number' && entry.cost > 0 ? `$${entry.cost.toFixed(2)}` : '',
+              ]
+                .filter(Boolean)
+                .join(' · ');
               return (
-                <div className="gallery-item" key={entry.id} onClick={() => setLightbox(entry)} title={entry.prompt.slice(0, 200)}>
+                <div
+                  className="gallery-item"
+                  key={entry.id}
+                  onClick={() => setLightbox(entry)}
+                  title={entry.prompt.slice(0, 200)}
+                >
                   <img src={first.url} loading="lazy" alt="" />
-                  <span className="gallery-badge">
-                    {entry.params?.imageSize}
-                    {entry.interactionId ? ' · thread' : ''}
-                  </span>
+                  {badge && <span className="gallery-badge">{badge}</span>}
                   <div className="gallery-actions">
                     <a href={first.url} download={first.file} title="Download" onClick={(e) => e.stopPropagation()}>
                       ⤓
                     </a>
-                    {entry.interactionId && (
-                      <button
-                        title="Continue editing from this image"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onContinue(entry);
-                        }}
-                      >
-                        ✎
-                      </button>
-                    )}
+                    <button
+                      title="Use as reference image"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onUseAsReference(entry);
+                      }}
+                    >
+                      ▣
+                    </button>
                     <button
                       title="Delete"
                       onClick={(e) => {
@@ -170,24 +188,23 @@ export default function Stage({
             <img src={lightbox.images[0].url} alt="" />
             <div className="lightbox-meta">
               <span>
-                {modelNames[lightbox.model] || lightbox.model} · {lightbox.params?.aspectRatio} ·{' '}
-                {lightbox.params?.imageSize} · {formatWhen(lightbox.createdAt)}
+                {lightbox.model}
+                {paramSummary(lightbox.params) ? ` · ${paramSummary(lightbox.params)}` : ''} ·{' '}
+                {formatWhen(lightbox.createdAt)}
               </span>
               <div className="row">
                 <a className="btn btn-small" href={lightbox.images[0].url} download={lightbox.images[0].file}>
                   Download
                 </a>
-                {lightbox.interactionId && (
-                  <button
-                    className="btn btn-small"
-                    onClick={() => {
-                      onContinue(lightbox);
-                      setLightbox(null);
-                    }}
-                  >
-                    Continue editing
-                  </button>
-                )}
+                <button
+                  className="btn btn-small"
+                  onClick={() => {
+                    onUseAsReference(lightbox);
+                    setLightbox(null);
+                  }}
+                >
+                  Use as reference
+                </button>
                 <button className="btn btn-small btn-ghost" onClick={() => setLightbox(null)}>
                   Close
                 </button>

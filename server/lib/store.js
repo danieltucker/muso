@@ -19,26 +19,13 @@ const HISTORY_LIMIT = 200;
 
 export const DEFAULT_SETTINGS = {
   params: {
-    model: 'gemini-nano-banana-3',
-    aspectRatio: '1:1',
-    imageSize: '2K',
-    mimeType: 'image/png',
+    aspectRatio: 'auto',
+    resolution: 'auto',
+    quality: 'auto',
+    outputFormat: 'auto',
     background: 'auto',
-    thinkingLevel: '',
-    grounding: false,
-  },
-  assistant: {
-    provider: 'gemini',
-    models: {
-      gemini: 'gemini-3.8-flash',
-      openai: 'gpt-5',
-      anthropic: 'claude-sonnet-4-5',
-      openrouter: '',
-    },
-    custom: {
-      baseUrl: 'https://openrouter.ai/api/v1',
-      apiKey: '',
-    },
+    n: 1,
+    seed: '',
   },
 };
 
@@ -110,39 +97,17 @@ export const store = {
     return clean;
   },
 
-  // ── Settings (model defaults + assistant config) ──────────────────────────
+  // ── Settings (output parameters only — models live in .env) ──────────────
   getSettings() {
     const saved = readJSON(FILES.settings, {});
     return {
       params: { ...DEFAULT_SETTINGS.params, ...(saved.params || {}) },
-      assistant: {
-        provider: saved.assistant?.provider || DEFAULT_SETTINGS.assistant.provider,
-        models: { ...DEFAULT_SETTINGS.assistant.models, ...(saved.assistant?.models || {}) },
-        custom: { ...DEFAULT_SETTINGS.assistant.custom, ...(saved.assistant?.custom || {}) },
-      },
     };
   },
 
   putSettings(patch) {
-    const current = this.getSettings();
-    const customPatch = patch.assistant?.custom || {};
-    // apiKey: null clears the stored key; undefined or '' leaves it untouched.
-    let apiKey = current.assistant.custom.apiKey;
-    if (customPatch.apiKey === null) {
-      apiKey = '';
-    } else if (customPatch.apiKey !== undefined && String(customPatch.apiKey) !== '') {
-      apiKey = String(customPatch.apiKey);
-    }
     const next = {
-      params: { ...current.params, ...(patch.params || {}) },
-      assistant: {
-        provider: patch.assistant?.provider || current.assistant.provider,
-        models: { ...current.assistant.models, ...(patch.assistant?.models || {}) },
-        custom: {
-          baseUrl: String(customPatch.baseUrl ?? '').trim() || current.assistant.custom.baseUrl,
-          apiKey,
-        },
-      },
+      params: { ...this.getSettings().params, ...(patch.params || {}) },
     };
     writeJSON(FILES.settings, next);
     return next;
@@ -164,7 +129,7 @@ export const store = {
     const history = this.listHistory();
     const entry = history.find((h) => h.id === id);
     if (entry) {
-      for (const file of entry.files || []) {
+      for (const file of entry.files || entry.images || []) {
         try {
           fs.unlinkSync(path.join(GENERATED_DIR, path.basename(file.file)));
         } catch {
@@ -177,17 +142,3 @@ export const store = {
 };
 
 ensureDirs();
-
-/** Settings shape safe to send to the browser: never includes the stored API key. */
-export function publicSettings(settings) {
-  return {
-    ...settings,
-    assistant: {
-      ...settings.assistant,
-      custom: {
-        baseUrl: settings.assistant.custom.baseUrl,
-        hasKey: Boolean(settings.assistant.custom.apiKey),
-      },
-    },
-  };
-}

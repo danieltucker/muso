@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { extractVariables, substitute } from '../template';
+import PromptDesigner from './PromptDesigner';
 import type { Notify, SavedPrompt, Variables } from '../types';
 
 interface Props {
@@ -9,6 +10,7 @@ interface Props {
   variables: Variables;
   onVariablesChange: (variables: Variables) => void;
   missingVars: string[];
+  assistantModel?: string;
   notify: Notify;
 }
 
@@ -18,6 +20,7 @@ export default function PromptPanel({
   variables,
   onVariablesChange,
   missingVars,
+  assistantModel,
   notify,
 }: Props) {
   const [prompts, setPrompts] = useState<SavedPrompt[]>([]);
@@ -134,7 +137,7 @@ export default function PromptPanel({
           </div>
         )}
         {missingVars.length > 0 && (
-          <p className="note warn">Missing values for: {missingVars.join(', ')} — add them below.</p>
+          <p className="note warn">Missing values for: {missingVars.join(', ')} — add them in Variables below.</p>
         )}
         <div className="row" style={{ marginTop: 10 }}>
           <label className="check">
@@ -144,6 +147,8 @@ export default function PromptPanel({
         </div>
         {showResolved && template.trim() && <pre className="resolved">{substitute(template, variables)}</pre>}
       </section>
+
+      <PromptDesigner template={template} onUsePrompt={onTemplateChange} assistantModel={assistantModel} notify={notify} />
 
       <section className="panel-section">
         <h3 className="panel-title">Variables</h3>
@@ -177,8 +182,8 @@ export default function PromptPanel({
         </button>
       </section>
 
-      <section className="panel-section">
-        <h3 className="panel-title">Prompt library</h3>
+      <details className="panel-section" open>
+        <summary className="panel-title panel-summary">Prompt library ({prompts.length})</summary>
         <div className="row" style={{ marginBottom: 10 }}>
           <input
             type="text"
@@ -198,7 +203,11 @@ export default function PromptPanel({
               <div className="prompt-item-name">{p.name}</div>
               <div className="prompt-item-preview">{p.template.replace(/\s+/g, ' ').slice(0, 90)}</div>
             </div>
-            <button className="btn btn-small btn-ghost" title="Overwrite the saved template with the current editor text" onClick={() => overwritePrompt(p)}>
+            <button
+              className="btn btn-small btn-ghost"
+              title="Overwrite the saved template with the current editor text"
+              onClick={() => overwritePrompt(p)}
+            >
               Update
             </button>
             <button className="btn btn-small btn-ghost btn-danger" title="Delete" onClick={() => removePrompt(p)}>
@@ -206,7 +215,7 @@ export default function PromptPanel({
             </button>
           </div>
         ))}
-      </section>
+      </details>
     </div>
   );
 }
