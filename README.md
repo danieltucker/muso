@@ -14,11 +14,18 @@ Built to be used on your desktop **and your phone** from the same Wi-Fi network.
   window beside your work: refine, expand or vary your prompt and apply
   suggestions with one tap. Every message automatically includes your current
   prompt, so “make it more Ansel Adams” just works — no need to resend it.
+  Attach images (✚ from your device, ▣ from your reference images) and ask
+  for a prompt based on what they show.
 - **Typed variables with autocomplete** — type `{{` in the editor to insert
   variables (text, dropdowns, multi-selects, random picks, numbers, or built-ins
   like today's date), and `@` for uploaded images. A suggestion search helps
   you get started. Your working prompt is kept in localStorage — refreshing
   never loses it — and recently generated prompts are one tap away.
+- **The `/` menu** — type `/` for the command menu: variables, image mentions
+  and output params, plus curated fragments grouped by **Style, Time of day,
+  Camera and Mood** (golden hour, 85mm portrait, film noir, whimsical…).
+  Picking one drops the phrase in at the caret; typing after the `/` filters
+  the list.
 - **Reference images in prompts** — every uploaded image gets a mention token
   derived from its filename (`NDS-412.jpg` → `@NDS-412`), shown in cyan and
   distinct from yellow `{{variables}}`. Type `@` in the editor for autocomplete.
@@ -52,6 +59,10 @@ Built to be used on your desktop **and your phone** from the same Wi-Fi network.
   and a details column with per-image stats. Views, downloads and opens are
   tracked automatically, and 👍/👎 buttons rate images (stored as a numeric
   rating behind the scenes). Sort and view preferences persist.
+- **Shareable views** — the URL carries where you are: `#images?cat=Nature&tag=…&sort=…&view=…&img=<id>`
+  holds the tab, filters, sort, view mode and the open image. Refreshing,
+  pressing back, or sending someone the link reproduces exactly what you were
+  seeing (a link to an image opens it directly, even from a later page).
 - **Fast at scale** — the library loads 100 images at a time with a “Load older”
   button instead of fetching everything, and every grid/list thumbnail is an
   on-demand ≤512px JPEG served from `/api/thumb/…` (cached on the server), so
