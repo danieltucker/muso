@@ -1,12 +1,37 @@
 export interface SourceImage {
   id: string;
   name: string;
+  /** prompt-mention token derived from the file name, e.g. NDS-412 */
+  token: string;
   mime: string;
   /** base64-encoded image data (no data: prefix) */
   data: string;
   /** object/data URL for preview */
   url: string;
 }
+
+export type VariableType = 'text' | 'select' | 'multi' | 'random' | 'number' | 'builtin';
+
+export interface VariableDef {
+  name: string;
+  type: VariableType;
+  /** options for select/multi/random */
+  options: string[];
+  /** text value, selected option (select), or numeric value (number) */
+  value: string;
+  /** selected options (multi) */
+  selected: string[];
+  /** number type only */
+  min: number | null;
+  max: number | null;
+  /** number type: pick a random integer in [min, max] each generation */
+  randomizeNumber: boolean;
+  /** which built-in value a builtin variable computes */
+  builtin: '' | 'today' | 'time' | 'season';
+  description: string;
+}
+
+export type Variables = VariableDef[];
 
 export interface GenParams {
   aspectRatio: string;
@@ -32,6 +57,7 @@ export interface HistoryEntry {
   params: GenParams;
   images: HistoryFile[];
   cost: number | null;
+  saved: boolean;
 }
 
 export interface SavedPrompt {
@@ -41,26 +67,9 @@ export interface SavedPrompt {
   notes: string;
   createdAt: string;
   updatedAt: string;
+  /** snapshot of variable definitions captured when the prompt was saved */
+  variables?: VariableDef[];
 }
-
-export type VariableType = 'text' | 'select' | 'random' | 'number';
-
-export interface VariableDef {
-  name: string;
-  type: VariableType;
-  /** options for select/random */
-  options: string[];
-  /** text value, selected option (select), or numeric value (number) */
-  value: string;
-  /** number type only */
-  min: number | null;
-  max: number | null;
-  /** number type: pick a random integer in [min, max] each generation */
-  randomizeNumber: boolean;
-  description: string;
-}
-
-export type Variables = VariableDef[];
 
 export interface AssistantMessage {
   role: 'user' | 'assistant';

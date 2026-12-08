@@ -5,6 +5,20 @@ const PASS_THROUGH_BYTES = 3_000_000;
 
 export const MAX_REFERENCE_IMAGES = 14;
 
+/** Derive a prompt-mention token from a file name (e.g. "NDS-412.jpg" → "NDS-412"). */
+export function uniqueToken(fileName: string, taken: string[]): string {
+  const base =
+    fileName
+      .replace(/\.[^.]+$/, '')
+      .replace(/[^A-Za-z0-9_-]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'image';
+  const set = new Set(taken);
+  let token = base;
+  let i = 2;
+  while (set.has(token)) token = `${base}-${i++}`;
+  return token;
+}
+
 function splitDataUrl(dataUrl: string): { mime: string; data: string } {
   const [header, data] = dataUrl.split(',');
   const mime = header.match(/^data:([^;]+)/)?.[1] || 'image/png';
@@ -33,18 +47,19 @@ function loadImage(src: string): Promise<HTMLImageElement> {
  * Read an uploaded file into a SourceImage. Large images (typical phone
  * photos) are downscaled in the browser so API requests stay manageable.
  */
-export async function processImageFile(file: File): Promise<SourceImage> {
+export async function processImageFile(file: File, taken: string[] = []): Promise<SourceImage> {
   const dataUrl = await readAsDataUrl(file);
   const { mime, data } = splitDataUrl(dataUrl);
+  const token = uniqueToken(file.name, taken);
 
   if (file.size <= PASS_THROUGH_BYTES) {
-    return { id: crypto.randomUUID(), name: file.name, mime, data, url: dataUrl };
+    return { id: crypto.randomUUID(), name: file.name, token, mime, data, url: dataUrl };
   }
 
   const img = await loadImage(dataUrl);
   const scale = Math.min(1, MAX_DIMENSION / Math.max(img.width, img.height));
   if (scale >= 1) {
-    return { id: crypto.randomUUID(), name: file.name, mime, data, url: dataUrl };
+    return { id: crypto.randomUUID(), name: file.name, token, mime, data, url: dataUrl };
   }
 
   const width = Math.round(img.width * scale);
@@ -59,5 +74,5 @@ export async function processImageFile(file: File): Promise<SourceImage> {
   const outMime = mime === 'image/png' ? 'image/png' : 'image/jpeg';
   const outUrl = canvas.toDataURL(outMime, 0.92);
   const out = splitDataUrl(outUrl);
-  return { id: crypto.randomUUID(), name: file.name, mime: out.mime, data: out.data, url: outUrl };
+  return { id: crypto.randomUUID(), name: file.name, token, mime: out.mime, data: out.data, url: outUrl };
 }

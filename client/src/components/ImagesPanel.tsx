@@ -26,13 +26,16 @@ export default function ImagesPanel({ images, onImagesChange, notify }: Props) {
 
     setBusy(true);
     const accepted: SourceImage[] = [];
+    const taken = images.map((img) => img.token);
     for (const file of files.slice(0, room)) {
       if (!file.type.startsWith('image/')) {
         notify(`Skipped ${file.name} — not an image`, 'error');
         continue;
       }
       try {
-        accepted.push(await processImageFile(file));
+        const processed = await processImageFile(file, taken);
+        taken.push(processed.token);
+        accepted.push(processed);
       } catch {
         notify(`Could not read ${file.name}`, 'error');
       }
@@ -88,8 +91,9 @@ export default function ImagesPanel({ images, onImagesChange, notify }: Props) {
           <>
             <div className="thumb-grid">
               {images.map((img) => (
-                <div className="thumb" key={img.id} title={img.name}>
+                <div className="thumb" key={img.id} title={`${img.name} — reference it as {{${img.token}}}`}>
                   <img src={img.url} alt={img.name} />
+                  <span className="thumb-token">{`{{${img.token}}}`}</span>
                   <button title="Remove" onClick={() => removeImage(img.id)}>
                     ✕
                   </button>

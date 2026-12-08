@@ -12,19 +12,29 @@ Built to be used on your desktop **and your phone** from the same Wi-Fi network.
   [openrouter.ai/models?output_modalities=image](https://openrouter.ai/models?output_modalities=image).
 - **Prompt designer** — an AI collaborates with you right in the prompt tab:
   refine, expand or vary your prompt, and apply suggestions with one tap.
+- **Typed variables with autocomplete** — type `{{` in the editor to insert
+  variables or uploaded-image tokens. Variables can be text, dropdowns,
+  multi-selects, random picks, numbers (optionally randomized in a range) or
+  built-ins like today's date or the current season. A suggestion search helps
+  you get started.
+- **Reference images in prompts** — every uploaded image gets a token
+  (`NDS-412.jpg` → `{{NDS-412}}`, shown in cyan). Write things like “take the
+  face from {{NDS-412}} and …” — at generation time the prompt gets a
+  reference-image manifest so the model knows which file you mean.
 - **Source images** — add up to 14 reference images (click or drag & drop); large
-  phone photos are downscaled automatically. Used for edits, style and subject
-  reference. Any generated image can be re-used as a reference with one click.
-- **Prompts with variables** — write a template once, define `{{variables}}`
-  (brand name, style, recurring subject…), substituted at generation time.
-  Missing values are flagged before you spend credits.
+  phone photos are downscaled automatically. Any generated image can be re-used
+  as a reference with one click.
+- **Prompts with variables** — write a template once; missing values are flagged
+  before you spend credits. Saved prompts carry their own variable snapshot, so
+  loading a prompt restores the values it was saved with.
 - **Prompt library** — save, load, update and delete prompt templates; stored
   locally as JSON.
 - **Output parameters** — aspect ratio, resolution (up to 8K), quality, format,
   background (incl. transparent), images-per-generation and seed. Only non-default
   values are sent, so any model tolerates them. Settings persist.
-- **Preview & history** — full-size preview, lightbox, downloads with per-image
-  cost, and a gallery of the last 200 generations.
+- **Preview, gallery & history** — full-size preview, a Gallery tab with ★ save
+  for favorites and an All/Saved filter, lightbox, downloads with per-image cost,
+  and the last 200 generations.
 - **Phone-friendly** — responsive layout with bottom navigation, installable as a
   PWA (Add to Home Screen).
 
@@ -74,19 +84,40 @@ A product photo of {{product}} on a marble counter in {{season}},
 soft morning light, brand colors: {{brand_colors}}
 ```
 
-Variables are typed and configured in the Variables panel (click **+ Add variable**):
+Variables are typed and configured in the Variables panel (use the suggestion
+search or click **+ Add variable**):
 
 | Type     | Behavior                                                                  |
 | -------- | ------------------------------------------------------------------------- |
 | Text     | A free-text value you set.                                                 |
 | Dropdown | Pick one of your options (e.g. season → summer / spring / fall / winter).   |
+| Multi    | Pick any number of options — they join into the prompt.                    |
 | Random   | One option is chosen at random on **every generation** (e.g. weather).      |
 | Number   | A numeric value, optionally randomized within a min–max range.              |
+| Built-in | Computed automatically: today's date, time of day, or the current season.   |
 
-Variables appear highlighted inside the prompt editor, missing values are flagged
-before you generate, and random variables show their last-used value. Renaming a
-variable updates every `{{placeholder}}` in your prompt automatically. Variables
-are saved on the server and reused across all your prompts.
+Variables appear highlighted (yellow) inside the prompt editor; missing values
+are flagged before you generate; random variables show their last-used value.
+Renaming a variable updates every `{{placeholder}}` in your prompt automatically.
+
+### Image mentions
+
+Uploaded reference images get a token derived from their filename
+(`NDS-412.jpg` → `{{NDS-412}}`), highlighted in cyan and offered in the `{{`
+autocomplete. Use them to point at a specific image:
+
+```
+Take the face from {{NDS-412}} and put it on a dog wearing {{outfit}}
+```
+
+At generation time each used token becomes “reference image N”, and a manifest
+listing the uploaded files is prepended so the model can map numbers to images.
+
+### Per-prompt variables
+
+Saving a prompt snapshots your current variable values with it. Loading a saved
+prompt restores those values (merging by name), so one template can serve
+multiple clients or styles.
 
 ## Where things are stored
 

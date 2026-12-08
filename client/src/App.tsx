@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
-import { buildResolution, extractVariables, rollRandoms, substitute } from './template';
+import { applyImageMentions, buildResolution, rollRandoms, substitute } from './template';
 import { MAX_REFERENCE_IMAGES, processImageFile } from './lib/image';
+import GalleryView from './components/GalleryView';
 import ImagesPanel from './components/ImagesPanel';
 import OutputPanel from './components/OutputPanel';
 import PromptPanel from './components/PromptPanel';
@@ -85,12 +86,7 @@ export default function App() {
     return () => clearTimeout(t);
   }, [variables]);
 
-  const missingVars = useMemo(() => {
-    const { missing } = buildResolution(variables);
-    const defined = new Set(variables.map((v) => v.name));
-    const undefinedOnes = extractVariables(template).filter((name) => !defined.has(name));
-    return [...new Set([...missing, ...undefinedOnes])];
-  }, [variables, template]);
+  const missingVars = useMemo(() => buildResolution(variables).missing, [variables]);
 
   const generate = useCallback(async () => {
     if (!params || generating || !template.trim()) return;
@@ -98,8 +94,9 @@ export default function App() {
     try {
       const picks = rollRandoms(variables);
       const { map } = buildResolution(variables, picks);
+      const prompt = applyImageMentions(substitute(template, map), images);
       const { entry } = await api.generate({
-        prompt: substitute(template, map),
+        prompt,
         images: images.map(({ mime, data }) => ({ mime, data })),
         params,
       });
@@ -114,6 +111,23 @@ export default function App() {
       setGenerating(false);
     }
   }, [params, generating, template, variables, images, isMobile, notify]);
+
+  const toggleSave = useCallback(
+    async (entry: HistoryEntry) => {
+      const next = !entry.saved;
+      setHistory((h) => h.map((e) => (e.id === entry.id ? { ...e, saved: next } : e)));
+      setCurrent((c) => (c?.id === entry.id ? { ...c, saved: next } : c));
+      try {
+        await api.setSaved(entry.id, next);
+      } catch (e) {
+        // roll the optimistic update back
+        setHistory((h) => h.map((e) => (e.id === entry.id ? { ...e, saved: !next } : e)));
+        setCurrent((c) => (c?.id === entry.id ? { ...c, saved: !next } : c));
+        notify((e as Error).message, 'error');
+      }
+    },
+    [notify]
+  );
 
   const deleteHistory = useCallback(
     async (id: string) => {
@@ -141,21 +155,18 @@ export default function App() {
         if (!res.ok) throw new Error('Could not fetch the image');
         const blob = await res.blob();
         const file = new File([blob], first.file, { type: first.mime || blob.type });
-        const processed = await processImageFile(file);
+        const processed = await processImageFile(file, images.map((i) => i.token));
         setImages((prev) => [...prev, processed]);
         setTab('images');
-        notify('Added to reference images');
+        notify(`Added to reference images — reference it as {{${processed.token}}}`);
       } catch (e) {
         notify((e as Error).message, 'error');
       }
     },
-    [images.length, notify]
+    [images, notify]
   );
 
-  const activeTab: Tab = !isMobile && tab === 'gallery' ? 'prompt' : tab;
-  const visibleTabs = isMobile ? TABS : TABS.filter((t) => t.id !== 'gallery');
-  const showSide = !(isMobile && tab === 'gallery');
-  const showStage = !isMobile || tab === 'gallery';
+  const isGallery = tab === 'gallery';
 
   return (
     <div className="app">
@@ -181,15 +192,15 @@ export default function App() {
         </div>
       </header>
 
-      <div className="workspace">
-        {showSide && (
+      <div className={`workspace ${isGallery ? 'gallery-mode' : ''}`}>
+        {!isGallery && (
           <aside className="side">
             {!isMobile && (
               <nav className="tabs">
-                {visibleTabs.map((t) => (
+                {TABS.map((t) => (
                   <button
                     key={t.id}
-                    className={`tab ${activeTab === t.id ? 'active' : ''}`}
+                    className={`tab ${tab === t.id ? 'active' : ''}`}
                     onClick={() => setTab(t.id)}
                   >
                     {t.label}
@@ -198,13 +209,14 @@ export default function App() {
               </nav>
             )}
             <div className="side-body">
-              {activeTab === 'prompt' &&
+              {tab === 'prompt' &&
                 (params ? (
                   <PromptPanel
                     template={template}
                     onTemplateChange={setTemplate}
                     variables={variables}
                     onVariablesChange={setVariables}
+                    images={images}
                     missingVars={missingVars}
                     lastRandom={lastRandom}
                     assistantModel={health?.assistantModel}
@@ -213,8 +225,8 @@ export default function App() {
                 ) : (
                   <p className="note">Loading…</p>
                 ))}
-              {activeTab === 'images' && <ImagesPanel images={images} onImagesChange={setImages} notify={notify} />}
-              {activeTab === 'output' &&
+              {tab === 'images' && <ImagesPanel images={images} onImagesChange={setImages} notify={notify} />}
+              {tab === 'output' &&
                 (params ? (
                   <OutputPanel params={params} onParamsChange={setParams} imageModel={health?.imageModel} />
                 ) : (
@@ -233,18 +245,25 @@ export default function App() {
           </aside>
         )}
 
-        {showStage && (
-          <main className="stage-wrap">
+        <main className="stage-wrap">
+          {isGallery ? (
+            <GalleryView
+              history={history}
+              onToggleSave={toggleSave}
+              onUseAsReference={useAsReference}
+              onDelete={deleteHistory}
+            />
+          ) : (
             <Stage
               current={current}
               generating={generating}
               generatingModel={health?.imageModel || ''}
-              history={history}
+              onToggleSave={toggleSave}
               onUseAsReference={useAsReference}
               onDelete={deleteHistory}
             />
-          </main>
-        )}
+          )}
+        </main>
       </div>
 
       {isMobile && (

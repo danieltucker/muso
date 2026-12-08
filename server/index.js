@@ -94,9 +94,9 @@ app.get('/api/prompts', (req, res) => {
 app.post(
   '/api/prompts',
   wrap(async (req, res) => {
-    const { name, template, notes } = req.body || {};
+    const { name, template, notes, variables } = req.body || {};
     if (!template || !String(template).trim()) throw new ApiError(400, 'Cannot save an empty prompt.');
-    const prompt = store.savePrompt({ name, template, notes });
+    const prompt = store.savePrompt({ name, template, notes, variables });
     res.json({ prompt });
   })
 );
@@ -140,6 +140,12 @@ app.put('/api/settings', (req, res) => {
 
 app.get('/api/history', (req, res) => {
   res.json({ history: store.listHistory() });
+});
+
+app.put('/api/history/:id', (req, res) => {
+  const entry = store.updateHistory(req.params.id, req.body || {});
+  if (!entry) throw new ApiError(404, 'History entry not found.');
+  res.json({ entry });
 });
 
 app.delete('/api/history/:id', (req, res) => {

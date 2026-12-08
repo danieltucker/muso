@@ -1,5 +1,5 @@
 // Prompt template variables: {{name}} placeholders substituted at generation time.
-import type { VariableDef } from './types';
+import type { SourceImage, VariableDef } from './types';
 
 const VAR_RE = /\{\{\s*([A-Za-z0-9_-]+)\s*\}\}/g;
 
@@ -26,11 +26,34 @@ export function nonEmptyOptions(def: VariableDef): string[] {
   return def.options.map((o) => o.trim()).filter(Boolean);
 }
 
+function builtinValue(kind: VariableDef['builtin']): string {
+  const now = new Date();
+  switch (kind) {
+    case 'today':
+      return now.toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+    case 'time':
+      return now.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+    case 'season': {
+      const month = now.getMonth();
+      if (month === 11 || month <= 1) return 'winter';
+      if (month <= 4) return 'spring';
+      if (month <= 7) return 'summer';
+      return 'fall';
+    }
+    default:
+      return '';
+  }
+}
+
 /** The value a variable resolves to right now. randomPick overrides random rolls (for stable previews). */
 export function variableValue(def: VariableDef, randomPick?: string): string {
   switch (def.type) {
     case 'select':
       return String(def.value ?? '').trim();
+    case 'multi':
+      return (def.selected ?? []).map((s) => s.trim()).filter(Boolean).join(', ');
+    case 'builtin':
+      return builtinValue(def.builtin);
     case 'random': {
       const opts = nonEmptyOptions(def);
       if (!opts.length) return '';
@@ -51,6 +74,14 @@ export function variableValue(def: VariableDef, randomPick?: string): string {
   }
 }
 
+/** True when a variable fills itself in without user input (randoms, builtins, random numbers). */
+export function isAutoResolved(def: VariableDef): boolean {
+  if (def.type === 'builtin') return builtinValue(def.builtin) !== '';
+  if (def.type === 'random') return nonEmptyOptions(def).length > 0;
+  if (def.type === 'number' && def.randomizeNumber) return def.min !== null && def.max !== null;
+  return false;
+}
+
 /** Resolves every variable. Returns the substitution map plus names still missing a value. */
 export function buildResolution(
   defs: VariableDef[],
@@ -61,11 +92,7 @@ export function buildResolution(
   for (const def of defs) {
     const value = variableValue(def, picks[def.name]);
     map[def.name] = value;
-    const autoResolved =
-      def.type === 'random'
-        ? nonEmptyOptions(def).length > 0
-        : def.type === 'number' && def.randomizeNumber && def.min !== null && def.max !== null;
-    if (!autoResolved && value === '') missing.push(def.name);
+    if (!isAutoResolved(def) && value === '') missing.push(def.name);
   }
   return { map, missing };
 }
@@ -81,4 +108,23 @@ export function rollRandoms(defs: VariableDef[]): Record<string, string> {
     }
   }
   return picks;
+}
+
+/**
+ * Rewrites {{imageToken}} mentions into "reference image N" and, when any are
+ * used, prepends a manifest so the model can map numbers to the uploaded files.
+ */
+export function applyImageMentions(prompt: string, images: SourceImage[]): string {
+  let used = false;
+  let out = String(prompt || '').replace(VAR_RE, (match, name: string) => {
+    const index = images.findIndex((im) => im.token === name);
+    if (index === -1) return match;
+    used = true;
+    return `reference image ${index + 1}`;
+  });
+  if (used) {
+    const manifest = images.map((im, i) => `${i + 1}) ${im.name}`).join(', ');
+    out = `Reference images (in order): ${manifest}.\n\n${out}`;
+  }
+  return out;
 }

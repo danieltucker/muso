@@ -3,14 +3,15 @@ import { api } from '../api';
 import { buildResolution, extractVariables, rollRandoms, substitute } from '../template';
 import HighlightEditor from './HighlightEditor';
 import PromptDesigner from './PromptDesigner';
-import VariablesSection from './VariablesSection';
-import type { Notify, SavedPrompt, Variables } from '../types';
+import VariablesSection, { TYPE_LABELS } from './VariablesSection';
+import type { Notify, SavedPrompt, SourceImage, Variables } from '../types';
 
 interface Props {
   template: string;
   onTemplateChange: (template: string) => void;
   variables: Variables;
   onVariablesChange: (variables: Variables) => void;
+  images: SourceImage[];
   missingVars: string[];
   lastRandom: Record<string, string>;
   assistantModel?: string;
@@ -22,6 +23,7 @@ export default function PromptPanel({
   onTemplateChange,
   variables,
   onVariablesChange,
+  images,
   missingVars,
   lastRandom,
   assistantModel,
@@ -39,6 +41,18 @@ export default function PromptPanel({
   }, []);
 
   const varNames = extractVariables(template);
+  const varNameSet = useMemo(() => new Set(variables.map((v) => v.name)), [variables]);
+  const imgTokenSet = useMemo(() => new Set(images.map((i) => i.token)), [images]);
+
+  const suggestions = useMemo(
+    () => [
+      ...variables.map((v) => ({ name: v.name, kind: 'var' as const, hint: TYPE_LABELS[v.type] })),
+      ...images.map((i) => ({ name: i.token, kind: 'image' as const, hint: i.name })),
+    ],
+    [variables, images]
+  );
+
+  const unknownNames = varNames.filter((name) => !varNameSet.has(name) && !imgTokenSet.has(name));
 
   // Stable random previews: re-roll only when a random variable's options/range actually change.
   const randomKey = useMemo(
@@ -65,9 +79,13 @@ export default function PromptPanel({
   async function savePrompt() {
     if (!template.trim()) return;
     try {
-      await api.savePrompt({ name: saveName.trim() || 'Untitled prompt', template });
+      await api.savePrompt({
+        name: saveName.trim() || 'Untitled prompt',
+        template,
+        variables: variables.map((v) => ({ ...v })),
+      });
       setSaveName('');
-      notify('Prompt saved to your library');
+      notify('Prompt saved to your library (with its current variable values)');
       await refreshPrompts();
     } catch (e) {
       notify((e as Error).message, 'error');
@@ -76,12 +94,19 @@ export default function PromptPanel({
 
   function loadPrompt(p: SavedPrompt) {
     onTemplateChange(p.template);
-    notify(`Loaded “${p.name}”`);
+    if (p.variables?.length) {
+      const merged = new Map(variables.map((v) => [v.name, v]));
+      for (const snap of p.variables) merged.set(snap.name, { ...snap });
+      onVariablesChange([...merged.values()]);
+      notify(`Loaded “${p.name}” with its variable values`);
+    } else {
+      notify(`Loaded “${p.name}”`);
+    }
   }
 
   async function overwritePrompt(p: SavedPrompt) {
     try {
-      await api.updatePrompt(p.id, { template });
+      await api.updatePrompt(p.id, { template, variables: variables.map((v) => ({ ...v })) });
       notify(`Updated “${p.name}” with the current prompt`);
       await refreshPrompts();
     } catch (e) {
@@ -106,21 +131,42 @@ export default function PromptPanel({
         <HighlightEditor
           value={template}
           onChange={onTemplateChange}
-          placeholder={'Describe the image you want…\n\nUse {{variables}} for parts you reuse — a brand name, a style, a recurring subject.'}
+          placeholder={'Describe the image you want…\n\nType {{ to insert variables or uploaded-image tokens.'}
+          varNames={varNameSet}
+          imgNames={imgTokenSet}
+          suggestions={suggestions}
         />
+        <p className="note" style={{ marginTop: 6 }}>
+          <span className="legend-swatch var" /> variables · <span className="legend-swatch img" /> uploaded images ·{' '}
+          type <code>{'{{'}</code> for autocomplete
+        </p>
         {varNames.length > 0 && (
           <div className="row" style={{ marginTop: 8 }}>
-            {varNames.map((name) => (
-              <span key={name} className={`chip ${missingVars.includes(name) ? 'danger' : 'accent'}`}>
-                {'{{'}
-                {name}
-                {'}}'}
-              </span>
-            ))}
+            {varNames.map((name) => {
+              const cls = imgTokenSet.has(name)
+                ? 'info'
+                : varNameSet.has(name)
+                  ? missingVars.includes(name)
+                    ? 'danger'
+                    : 'accent'
+                  : 'danger';
+              return (
+                <span key={name} className={`chip ${cls}`}>
+                  {'{{'}
+                  {name}
+                  {'}}'}
+                </span>
+              );
+            })}
           </div>
         )}
         {missingVars.length > 0 && (
           <p className="note warn">Missing values for: {missingVars.join(', ')} — set them in Variables below.</p>
+        )}
+        {unknownNames.length > 0 && (
+          <p className="note warn">
+            Unknown placeholders: {unknownNames.join(', ')} — add them as variables, or upload an image with that name.
+          </p>
         )}
         <div className="row" style={{ marginTop: 10 }}>
           <label className="check">
@@ -162,7 +208,10 @@ export default function PromptPanel({
           <div className="prompt-item" key={p.id}>
             <div className="prompt-item-main" onClick={() => loadPrompt(p)} title="Load into the editor">
               <div className="prompt-item-name">{p.name}</div>
-              <div className="prompt-item-preview">{p.template.replace(/\s+/g, ' ').slice(0, 90)}</div>
+              <div className="prompt-item-preview">
+                {p.template.replace(/\s+/g, ' ').slice(0, 80)}
+                {p.variables?.length ? ` · ${p.variables.length} vars` : ''}
+              </div>
             </div>
             <button
               className="btn btn-small btn-ghost"

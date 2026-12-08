@@ -1,4 +1,13 @@
-import type { AssistantMessage, GenParams, Health, HistoryEntry, SavedPrompt, Settings, Variables } from './types';
+import type {
+  AssistantMessage,
+  GenParams,
+  Health,
+  HistoryEntry,
+  SavedPrompt,
+  Settings,
+  VariableDef,
+  Variables,
+} from './types';
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
@@ -29,10 +38,10 @@ export const api = {
 
   listPrompts: () => request<{ prompts: SavedPrompt[] }>('/api/prompts'),
 
-  savePrompt: (body: { name: string; template: string; notes?: string }) =>
+  savePrompt: (body: { name: string; template: string; notes?: string; variables?: VariableDef[] }) =>
     request<{ prompt: SavedPrompt }>('/api/prompts', { method: 'POST', body: JSON.stringify(body) }),
 
-  updatePrompt: (id: string, patch: Partial<Pick<SavedPrompt, 'name' | 'template' | 'notes'>>) =>
+  updatePrompt: (id: string, patch: Partial<Pick<SavedPrompt, 'name' | 'template' | 'notes' | 'variables'>>) =>
     request<{ prompt: SavedPrompt }>(`/api/prompts/${id}`, { method: 'PUT', body: JSON.stringify(patch) }),
 
   deletePrompt: (id: string) => request<{ ok: boolean }>(`/api/prompts/${id}`, { method: 'DELETE' }),
@@ -48,6 +57,9 @@ export const api = {
     request<{ settings: Settings }>('/api/settings', { method: 'PUT', body: JSON.stringify(patch) }),
 
   listHistory: () => request<{ history: HistoryEntry[] }>('/api/history'),
+
+  setSaved: (id: string, saved: boolean) =>
+    request<{ entry: HistoryEntry }>(`/api/history/${id}`, { method: 'PUT', body: JSON.stringify({ saved }) }),
 
   deleteHistory: (id: string) => request<{ ok: boolean }>(`/api/history/${id}`, { method: 'DELETE' }),
 

@@ -11,29 +11,73 @@ interface Props {
   notify: Notify;
 }
 
-const TYPE_LABELS: Record<VariableType, string> = {
+export const TYPE_LABELS: Record<VariableType, string> = {
   text: 'Text',
   select: 'Dropdown',
+  multi: 'Multi',
   random: 'Random',
   number: 'Number',
+  builtin: 'Built-in',
 };
+
+/** Types offered in the editor's segmented control (built-ins come from suggestions). */
+const SEG_TYPES: VariableType[] = ['text', 'select', 'multi', 'random', 'number'];
 
 const TYPE_HINTS: Record<VariableType, string> = {
   text: 'A free-text value you type.',
   select: 'Pick one of your options from a dropdown.',
+  multi: 'Pick any number of options — they join into the prompt.',
   random: 'One option is chosen at random on every generation.',
   number: 'A numeric value — optionally randomized within a range.',
+  builtin: 'Computed automatically at generation time.',
 };
 
-function emptyDraft(name: string): VariableDef {
-  return { name, type: 'text', options: [''], value: '', min: null, max: null, randomizeNumber: false, description: '' };
+interface Suggestion {
+  name: string;
+  type: VariableType;
+  builtin?: VariableDef['builtin'];
+  description: string;
 }
 
-function suggestName(variables: Variables): string {
-  let i = 1;
-  let name = `var${i}`;
-  while (variables.some((v) => v.name === name)) name = `var${++i}`;
-  return name;
+const SUGGESTIONS: Suggestion[] = [
+  { name: 'today', type: 'builtin', builtin: 'today', description: "Today's date — filled in automatically" },
+  { name: 'time', type: 'builtin', builtin: 'time', description: 'Current time of day' },
+  { name: 'season', type: 'builtin', builtin: 'season', description: 'Season from the calendar date (northern hemisphere)' },
+  { name: 'subject', type: 'text', description: 'The main thing in the image' },
+  { name: 'style', type: 'text', description: 'Art style or medium' },
+  { name: 'color-palette', type: 'text', description: 'Brand or mood colors' },
+  { name: 'location', type: 'text', description: 'Where the scene takes place' },
+  { name: 'mood', type: 'text', description: 'Emotional tone' },
+  { name: 'lighting', type: 'text', description: 'e.g. golden hour, neon, overcast' },
+  { name: 'camera', type: 'text', description: 'e.g. 85mm portrait, wide angle, drone shot' },
+];
+
+function emptyDraft(name: string): VariableDef {
+  return {
+    name,
+    type: 'text',
+    options: [''],
+    value: '',
+    selected: [],
+    min: null,
+    max: null,
+    randomizeNumber: false,
+    builtin: '',
+    description: '',
+  };
+}
+
+function suggestName(variables: Variables, base = 'var'): string {
+  if (base === 'var') {
+    let i = 1;
+    let name = `var${i}`;
+    while (variables.some((v) => v.name === name)) name = `var${++i}`;
+    return name;
+  }
+  if (!variables.some((v) => v.name === base)) return base;
+  let i = 2;
+  while (variables.some((v) => v.name === `${base}-${i}`)) i += 1;
+  return `${base}-${i}`;
 }
 
 function valuePreview(def: VariableDef): string {
@@ -43,6 +87,11 @@ function valuePreview(def: VariableDef): string {
     case 'select':
       if (def.value) return def.value;
       return def.options.length ? `${def.options.length} options — none picked` : 'no options yet';
+    case 'multi':
+      if (def.selected.length) return def.selected.join(', ');
+      return def.options.length ? `${def.options.length} options — none picked` : 'no options yet';
+    case 'builtin':
+      return 'auto';
     case 'random':
       return `🎲 ${def.options.length} option${def.options.length === 1 ? '' : 's'}`;
     case 'number':
@@ -63,17 +112,30 @@ export default function VariablesSection({
   const [draft, setDraft] = useState<VariableDef | null>(null);
   const [isNew, setIsNew] = useState(false);
   const [editingOriginal, setEditingOriginal] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const [showSuggestions, setShowSuggestions] = useState(false);
 
-  function openAdd() {
-    setDraft(emptyDraft(suggestName(variables)));
+  const filteredSuggestions = SUGGESTIONS.filter((s) => {
+    const q = query.trim().toLowerCase();
+    if (!q) return true;
+    return s.name.toLowerCase().includes(q) || s.description.toLowerCase().includes(q);
+  });
+
+  function openAdd(prefill?: Partial<VariableDef>) {
+    const base = emptyDraft(prefill?.name ? suggestName(variables, prefill.name) : suggestName(variables));
+    setDraft({ ...base, ...prefill, name: base.name });
     setIsNew(true);
     setEditingOriginal(null);
+    setQuery('');
+    setShowSuggestions(false);
   }
 
   function openEdit(def: VariableDef) {
-    setDraft({ ...def, options: def.options.length ? [...def.options] : [''] });
+    setDraft({ ...def, options: def.options.length ? [...def.options] : [''], selected: [...def.selected] });
     setIsNew(false);
     setEditingOriginal(def.name);
+    setQuery('');
+    setShowSuggestions(false);
   }
 
   function closePanel() {
@@ -91,12 +153,22 @@ export default function VariablesSection({
 
   function removeOption(i: number) {
     if (!draft) return;
+    const removed = draft.options[i];
     const options = draft.options.filter((_, j) => j !== i);
     setDraft({
       ...draft,
       options: options.length ? options : [''],
-      value: draft.options[i] === draft.value ? '' : draft.value,
+      value: draft.type === 'select' && removed === draft.value ? '' : draft.value,
+      selected: draft.selected.filter((s) => s !== removed),
     });
+  }
+
+  function toggleSelected(opt: string) {
+    if (!draft || !opt) return;
+    const selected = draft.selected.includes(opt)
+      ? draft.selected.filter((s) => s !== opt)
+      : [...draft.selected, opt];
+    setDraft({ ...draft, selected });
   }
 
   function setNumberField(field: 'min' | 'max', raw: string) {
@@ -127,10 +199,11 @@ export default function VariablesSection({
       name,
       options: draft.options.map((o) => o.trim()).filter(Boolean),
       value: draft.value.trim(),
+      selected: draft.selected.filter((s) => draft.options.map((o) => o.trim()).includes(s)),
       description: draft.description.trim(),
     };
 
-    if ((clean.type === 'select' || clean.type === 'random') && clean.options.length === 0) {
+    if (['select', 'multi', 'random'].includes(clean.type) && clean.options.length === 0) {
       notify(`Add at least one option for a ${TYPE_LABELS[clean.type].toLowerCase()} variable`, 'error');
       return;
     }
@@ -215,7 +288,7 @@ export default function VariablesSection({
           <div className="field">
             <span className="field-label">Type</span>
             <div className="seg">
-              {(Object.keys(TYPE_LABELS) as VariableType[]).map((t) => (
+              {SEG_TYPES.map((t) => (
                 <button
                   key={t}
                   type="button"
@@ -229,6 +302,20 @@ export default function VariablesSection({
             <span className="note">{TYPE_HINTS[draft.type]}</span>
           </div>
 
+          {draft.type === 'builtin' && (
+            <div className="field">
+              <span className="field-label">Built-in value</span>
+              <select
+                value={draft.builtin}
+                onChange={(e) => setDraft({ ...draft, builtin: e.target.value as VariableDef['builtin'] })}
+              >
+                <option value="today">Today’s date</option>
+                <option value="time">Time of day</option>
+                <option value="season">Season (from the calendar)</option>
+              </select>
+            </div>
+          )}
+
           {draft.type === 'text' && (
             <div className="field">
               <span className="field-label">Value</span>
@@ -241,10 +328,12 @@ export default function VariablesSection({
             </div>
           )}
 
-          {(draft.type === 'select' || draft.type === 'random') && (
+          {(draft.type === 'select' || draft.type === 'multi' || draft.type === 'random') && (
             <div className="field">
               <span className="field-label">
-                Options{draft.type === 'select' ? ' — click one to make it the current value' : ''}
+                Options
+                {draft.type === 'select' && ' — click one to make it the current value'}
+                {draft.type === 'multi' && ' — click to toggle selections'}
               </span>
               {draft.options.map((opt, i) => (
                 <div className="opt-row" key={i}>
@@ -258,6 +347,16 @@ export default function VariablesSection({
                       {opt !== '' && opt === draft.value ? '◉' : '○'}
                     </button>
                   )}
+                  {draft.type === 'multi' && (
+                    <button
+                      type="button"
+                      className={`opt-pick ${opt !== '' && draft.selected.includes(opt) ? 'active' : ''}`}
+                      title="Toggle selection"
+                      onClick={() => toggleSelected(opt)}
+                    >
+                      {opt !== '' && draft.selected.includes(opt) ? '☑' : '☐'}
+                    </button>
+                  )}
                   <input
                     type="text"
                     value={opt}
@@ -269,7 +368,11 @@ export default function VariablesSection({
                   </button>
                 </div>
               ))}
-              <button type="button" className="btn btn-small" onClick={() => setDraft({ ...draft, options: [...draft.options, ''] })}>
+              <button
+                type="button"
+                className="btn btn-small"
+                onClick={() => setDraft({ ...draft, options: [...draft.options, ''] })}
+              >
                 + Add option
               </button>
             </div>
@@ -342,9 +445,51 @@ export default function VariablesSection({
           </div>
         </div>
       ) : (
-        <button className="btn btn-small" onClick={openAdd} style={{ marginTop: variables.length ? 4 : 8 }}>
-          + Add variable
-        </button>
+        <>
+          <div className="field" style={{ position: 'relative' }}>
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setShowSuggestions(true);
+              }}
+              onFocus={() => setShowSuggestions(true)}
+              onBlur={() => setTimeout(() => setShowSuggestions(false), 150)}
+              placeholder="Search suggested variables — today, season, style…"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && filteredSuggestions.length) {
+                  const s = filteredSuggestions[0];
+                  openAdd({ type: s.type, builtin: s.builtin ?? '' });
+                }
+              }}
+            />
+            {showSuggestions && filteredSuggestions.length > 0 && (
+              <div className="ac-list">
+                {filteredSuggestions.map((s) => (
+                  <button
+                    type="button"
+                    key={s.name}
+                    className="ac-item"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      openAdd({ type: s.type, builtin: s.builtin ?? '' });
+                    }}
+                  >
+                    <code>{`{{${s.name}}}`}</code>
+                    <span className={`ac-kind ${s.type === 'builtin' ? 'builtin' : 'variable'}`}>
+                      {s.type === 'builtin' ? 'built-in' : 'text'}
+                    </span>
+                    <span className="ac-hint">{s.description}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <button className="btn btn-small" onClick={() => openAdd()} style={{ marginTop: 4 }}>
+            + Add variable
+          </button>
+        </>
       )}
     </section>
   );

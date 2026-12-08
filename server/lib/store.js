@@ -17,7 +17,8 @@ const FILES = {
 
 const HISTORY_LIMIT = 200;
 
-const VARIABLE_TYPES = ['text', 'select', 'random', 'number'];
+const VARIABLE_TYPES = ['text', 'select', 'multi', 'random', 'number', 'builtin'];
+const BUILTIN_KINDS = ['today', 'time', 'season'];
 
 function toNumberOrNull(value) {
   if (value === null || value === undefined || value === '') return null;
@@ -36,11 +37,27 @@ function normalizeVariable(item) {
       ? item.options.map((o) => String(o)).filter((o) => o.trim() !== '').slice(0, 50)
       : [],
     value: String(item.value ?? ''),
+    selected: Array.isArray(item.selected)
+      ? item.selected.map((s) => String(s)).filter((s) => s.trim() !== '').slice(0, 50)
+      : [],
     min: toNumberOrNull(item.min),
     max: toNumberOrNull(item.max),
     randomizeNumber: Boolean(item.randomizeNumber),
+    builtin: BUILTIN_KINDS.includes(item.builtin) ? item.builtin : '',
     description: String(item.description ?? ''),
   };
+}
+
+function normalizeVariableList(list) {
+  const clean = [];
+  const seen = new Set();
+  for (const item of Array.isArray(list) ? list : []) {
+    const def = normalizeVariable(item);
+    if (!def || seen.has(def.name)) continue;
+    seen.add(def.name);
+    clean.push(def);
+  }
+  return clean;
 }
 
 export const DEFAULT_SETTINGS = {
@@ -78,13 +95,14 @@ export const store = {
     return readJSON(FILES.prompts, []);
   },
 
-  savePrompt({ name, template, notes = '' }) {
+  savePrompt({ name, template, notes = '', variables }) {
     const prompts = this.listPrompts();
     const entry = {
       id: crypto.randomUUID(),
       name: String(name || '').trim() || 'Untitled prompt',
       template: String(template || ''),
       notes: String(notes || ''),
+      variables: normalizeVariableList(variables),
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
@@ -100,6 +118,7 @@ export const store = {
     if (patch.name !== undefined) entry.name = String(patch.name).trim() || entry.name;
     if (patch.template !== undefined) entry.template = String(patch.template);
     if (patch.notes !== undefined) entry.notes = String(patch.notes);
+    if (patch.variables !== undefined) entry.variables = normalizeVariableList(patch.variables);
     entry.updatedAt = new Date().toISOString();
     writeJSON(FILES.prompts, prompts);
     return entry;
@@ -125,14 +144,7 @@ export const store = {
   },
 
   putVariables(list) {
-    const clean = [];
-    const seen = new Set();
-    for (const item of Array.isArray(list) ? list : []) {
-      const def = normalizeVariable(item);
-      if (!def || seen.has(def.name)) continue;
-      seen.add(def.name);
-      clean.push(def);
-    }
+    const clean = normalizeVariableList(list);
     writeJSON(FILES.variables, clean);
     return clean;
   },
@@ -155,13 +167,22 @@ export const store = {
 
   // ── Generation history ────────────────────────────────────────────────────
   listHistory() {
-    return readJSON(FILES.history, []);
+    return readJSON(FILES.history, []).map((entry) => ({ ...entry, saved: Boolean(entry.saved) }));
   },
 
   addHistory(entry) {
     const history = this.listHistory();
-    history.unshift(entry);
+    history.unshift({ ...entry, saved: Boolean(entry.saved) });
     writeJSON(FILES.history, history.slice(0, HISTORY_LIMIT));
+    return entry;
+  },
+
+  updateHistory(id, patch) {
+    const history = this.listHistory();
+    const entry = history.find((h) => h.id === id);
+    if (!entry) return null;
+    if (patch.saved !== undefined) entry.saved = Boolean(patch.saved);
+    writeJSON(FILES.history, history);
     return entry;
   },
 

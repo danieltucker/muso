@@ -13,6 +13,7 @@
   --accent: #f2c14e;
   --accent-strong: #ffd75e;
   --accent-ink: #221a05;
+  --info: #58b7eb;
   --danger: #e5646c;
   --ok: #5fce8c;
   --radius: 12px;
@@ -417,6 +418,10 @@ textarea {
   color: var(--accent);
   border-color: color-mix(in srgb, var(--accent) 45%, var(--border-strong));
 }
+.chip.info {
+  color: var(--info);
+  border-color: color-mix(in srgb, var(--info) 45%, var(--border-strong));
+}
 .chip.danger {
   color: var(--danger);
   border-color: color-mix(in srgb, var(--danger) 45%, var(--border-strong));
@@ -511,6 +516,96 @@ mark.var-highlight {
   color: var(--accent-strong);
   border-radius: 3px;
   /* No padding/margin here — it would desync the caret from the glyphs. */
+}
+
+mark.img-highlight {
+  background: color-mix(in srgb, var(--info) 26%, transparent);
+  color: color-mix(in srgb, var(--info) 70%, white);
+  border-radius: 3px;
+}
+
+mark.var-highlight-unknown {
+  background: color-mix(in srgb, var(--danger) 20%, transparent);
+  color: #ffb9be;
+  border-radius: 3px;
+}
+
+.legend-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  vertical-align: baseline;
+}
+.legend-swatch.var {
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.legend-swatch.img {
+  background: color-mix(in srgb, var(--info) 45%, transparent);
+}
+
+/* Autocomplete / suggestion dropdowns */
+.ac-list {
+  margin-top: 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-small);
+  background: var(--panel-2);
+  overflow: hidden auto;
+  max-height: 240px;
+  position: relative;
+  z-index: 5;
+}
+
+.ac-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  font-size: 12.5px;
+  color: var(--text);
+  cursor: pointer;
+}
+.ac-item:last-child {
+  border-bottom: none;
+}
+.ac-item:hover,
+.ac-item.active {
+  background: var(--panel-3);
+}
+.ac-item code {
+  flex: none;
+}
+
+.ac-kind {
+  flex: none;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--faint);
+  border: 1px solid var(--border);
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+.ac-kind.image {
+  color: var(--info);
+  border-color: color-mix(in srgb, var(--info) 40%, var(--border));
+}
+.ac-kind.builtin {
+  color: var(--ok);
+  border-color: color-mix(in srgb, var(--ok) 40%, var(--border));
+}
+
+.ac-hint {
+  color: var(--faint);
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ── Variables & prompt library ─────────────────────────────────────────── */
@@ -742,6 +837,22 @@ mark.var-highlight {
   background: var(--danger);
 }
 
+.thumb-token {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  font-size: 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  background: rgba(0, 0, 0, 0.68);
+  color: #cfe9fb;
+  padding: 2px 5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
 /* ── Assistant ──────────────────────────────────────────────────────────── */
 
 .chat-log {
@@ -909,6 +1020,37 @@ mark.var-highlight {
   color: var(--faint);
   margin: 0 0 10px;
   font-weight: 600;
+}
+
+.gallery-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.gallery-head h2 {
+  margin: 0;
+}
+
+.workspace.gallery-mode {
+  grid-template-columns: 1fr;
+}
+
+.gallery-star {
+  position: absolute;
+  top: 5px;
+  right: 7px;
+  color: var(--accent);
+  font-size: 15px;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+  pointer-events: none;
+}
+
+.btn-saved {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border-strong));
 }
 
 .gallery-grid {
