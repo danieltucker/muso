@@ -125,9 +125,20 @@ export interface ReferenceMeta {
   description?: string;
   /** IP that uploaded it */
   ip?: string;
+  /** owning user (null in open mode / legacy until claimed) */
+  userId?: string | null;
   /** removed from prompts but kept on the server until hard-deleted */
   removed?: boolean;
   removedAt?: string | null;
+}
+
+export interface User {
+  id: string;
+  username: string;
+  role: 'admin' | 'user';
+  totpEnabled: boolean;
+  createdAt?: string | null;
+  lastLoginAt?: string | null;
 }
 
 export interface IpLogEntry {

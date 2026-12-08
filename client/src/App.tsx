@@ -7,11 +7,13 @@ import { thumbUrl } from './lib/thumb';
 import { hashParams, hashTab } from './lib/urlstate';
 import ImagesLibrary from './components/ImagesLibrary';
 import AdminPanel from './components/AdminPanel';
+import AccountPanel from './components/AccountPanel';
+import AuthGate from './components/AuthGate';
 import PromptDesigner from './components/PromptDesigner';
 import PromptPanel from './components/PromptPanel';
 import Stage from './components/Stage';
 import { useMediaQuery } from './components/ui';
-import type { GenParams, Health, HistoryEntry, SourceImage, Variables } from './types';
+import type { GenParams, Health, HistoryEntry, SourceImage, User, Variables } from './types';
 
 type Tab = 'prompt' | 'images' | 'admin';
 
@@ -84,12 +86,34 @@ export default function App() {
   const [designerOpen, setDesignerOpen] = useState(false);
   const [designerKey, setDesignerKey] = useState(0);
   const [generating, setGenerating] = useState(false);
+  const [me, setMe] = useState<User | null>(null);
+  const [openMode, setOpenMode] = useState(false);
+  const [signupOpen, setSignupOpen] = useState(true);
+  const [authChecked, setAuthChecked] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [bootstrapGate, setBootstrapGate] = useState(false);
   const [toast, setToast] = useState<{ id: number; kind: 'info' | 'error'; text: string } | null>(null);
 
   const loadedRef = useRef(false);
 
   const notify = useCallback((text: string, kind: 'info' | 'error' = 'info') => {
     setToast({ id: Date.now(), kind, text });
+  }, []);
+
+  // A lost or expired session brings the sign-in gate back.
+  useEffect(() => {
+    const onUnauthorized = () => setMe(null);
+    window.addEventListener('muso:unauthorized', onUnauthorized);
+    return () => window.removeEventListener('muso:unauthorized', onUnauthorized);
+  }, []);
+
+  const logout = useCallback(async () => {
+    try {
+      await api.logout();
+    } catch {
+      // reload anyway so the gate appears
+    }
+    window.location.reload();
   }, []);
 
   useEffect(() => {
@@ -104,18 +128,28 @@ export default function App() {
     return () => clearTimeout(t);
   }, [template]);
 
-  // Initial load
+  // Initial load: session + health first. The data routes require a session
+  // once accounts exist, so they can only run after we know who is signed in.
   useEffect(() => {
     (async () => {
       try {
-        const [healthRes, settingsRes, variablesRes, historyRes, referencesRes] = await Promise.all([
-          api.health(),
+        const [healthRes, meRes] = await Promise.all([api.health(), api.me()]);
+        setHealth(healthRes);
+        setMe(meRes.user);
+        setOpenMode(meRes.openMode);
+        setSignupOpen(meRes.signupOpen);
+        setAuthChecked(true);
+        if (!meRes.user && !meRes.openMode) {
+          // No session and accounts exist: the sign-in gate takes over.
+          loadedRef.current = true;
+          return;
+        }
+        const [settingsRes, variablesRes, historyRes, referencesRes] = await Promise.all([
           api.getSettings(),
           api.getVariables(),
           api.listHistory(),
           api.listReferences(),
         ]);
-        setHealth(healthRes);
         setParams(settingsRes.settings.params);
         setVariables(variablesRes.variables);
         setHistory(historyRes.history);
@@ -384,6 +418,13 @@ export default function App() {
     [images, notify]
   );
 
+  // No session while accounts exist: the gate takes over the whole screen.
+  if (authChecked && !me && !openMode) {
+    return (
+      <AuthGate notify={notify} bootstrap={false} signupOpen={signupOpen} onAuthed={() => window.location.reload()} />
+    );
+  }
+
   const isFull = tab === 'images' || tab === 'admin';
   // On phones the stage (current image) sits above the composer on the prompt
   // tab — but only when there is something to show: a generated image, or an
@@ -411,6 +452,33 @@ export default function App() {
             ))}
           </nav>
         )}
+        <div className="topbar-account">
+          {me ? (
+            <>
+              <span className={`chip ${me.role === 'admin' ? 'accent' : ''}`} title={`Signed in as ${me.username}`}>
+                {me.role === 'admin' ? '★ ' : ''}
+                {me.username}
+              </span>
+              <button
+                className="btn btn-small btn-ghost"
+                onClick={() => setAccountOpen(true)}
+                title="Account settings"
+                aria-label="Account settings"
+              >
+                ⚙
+              </button>
+              <button className="btn btn-small btn-ghost" onClick={logout} title="Sign out" aria-label="Sign out">
+                ⎋
+              </button>
+            </>
+          ) : (
+            openMode && (
+              <button className="btn btn-small" onClick={() => setBootstrapGate(true)}>
+                Create owner account
+              </button>
+            )
+          )}
+        </div>
       </header>
 
       {showKeyBanner && (
@@ -481,7 +549,7 @@ export default function App() {
                 onDelete={deleteHistory}
               />
             ) : tab === 'admin' ? (
-              <AdminPanel health={health} notify={notify} />
+              <AdminPanel health={health} notify={notify} me={me} />
             ) : (
               <Stage
                 current={current}
@@ -557,6 +625,14 @@ export default function App() {
           notify={notify}
         />
       </div>
+
+      {bootstrapGate && (
+        <AuthGate notify={notify} bootstrap signupOpen={signupOpen} onAuthed={() => window.location.reload()} />
+      )}
+
+      {me && accountOpen && (
+        <AccountPanel user={me} notify={notify} onUserChange={setMe} onClose={() => setAccountOpen(false)} />
+      )}
 
       {toast && <div className={`toast toast-${toast.kind}`}>{toast.text}</div>}
     </div>

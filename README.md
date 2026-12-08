@@ -71,7 +71,15 @@ Built to be used on your desktop **and your phone** from the same Wi-Fi network.
   full-size bytes are only pulled for the lightbox, the stage view, downloads
   and the zoom viewer. The library keeps the newest 200 generations by default;
   raise `MUSO_HISTORY_LIMIT` to keep more.
-- **Admin panel** — optional, gated by `ADMIN_KEY` in `.env`: manage persisted
+- **User accounts** — sign in with username + password, optionally with TOTP
+  two-factor authentication (enrol from the account panel). Each account owns
+  its prompts, variables, output settings, library and reference images, and
+  every photo carries the uploading user (and IP) for attribution. On a fresh
+  instance the **first account created becomes the admin owner** and takes over
+  any data already present; admins can create users and reset passwords from
+  the Admin panel. `OPEN_SIGNUP=false` turns off self sign-up.
+- **Admin panel** — gated by `ADMIN_KEY` in `.env` or by a signed-in admin
+  account: manage persisted
   reference images (screen, re-screen, delete), edit the approved category list,
   and review an **IP log with one-click banning**. Every uploaded reference
   image is screened for NSFW content on upload; flagged uploads raise an alert.
@@ -145,6 +153,7 @@ Or in **Dockhand**: create a stack from the Git repo `danieltucker/muso`, and se
 | `ADMIN_KEY`           | no       | *(admin panel disabled)*         | Enables the Admin tab            |
 | `OPENROUTER_BASE_URL` | no       | `https://openrouter.ai/api/v1`   | OpenRouter endpoint              |
 | `MUSO_HISTORY_LIMIT`  | no       | `200`                            | How many generations to keep     |
+| `OPEN_SIGNUP`         | no       | `true`                           | `false` disables self sign-up    |
 | `PORT`                | no       | `5180`                           | Listen port inside the container |
 
 **Storage** — everything persistent lives in `/app/server/data` (generated

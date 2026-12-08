@@ -2,16 +2,18 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { timeAgo } from '../lib/recents';
 import { thumbUrl } from '../lib/thumb';
-import type { AdminState, Health, Notify } from '../types';
+import type { AdminState, Health, Notify, User } from '../types';
 
 interface Props {
   health: Health | null;
   notify: Notify;
+  /** signed-in user — an admin-role session unlocks the panel without a key */
+  me: User | null;
 }
 
 const KEY_STORAGE = 'muso.adminKey';
 
-export default function AdminPanel({ health, notify }: Props) {
+export default function AdminPanel({ health, notify, me }: Props) {
   const [key, setKey] = useState(() => {
     try {
       return localStorage.getItem(KEY_STORAGE) ?? '';
@@ -21,14 +23,25 @@ export default function AdminPanel({ health, notify }: Props) {
   });
   const [unlocked, setUnlocked] = useState(false);
   const [state, setState] = useState<AdminState | null>(null);
+  const [users, setUsers] = useState<User[]>([]);
+  const [resetPw, setResetPw] = useState<Record<string, string>>({});
+  const [newUser, setNewUser] = useState<{ username: string; password: string; role: 'admin' | 'user' }>({
+    username: '',
+    password: '',
+    role: 'user',
+  });
   const [busy, setBusy] = useState(false);
   const [newCategory, setNewCategory] = useState('');
+
+  // Admin access: ADMIN_KEY (typed once, stored locally) or a signed-in admin.
+  const adminAllowed = Boolean(health?.adminEnabled) || me?.role === 'admin';
 
   const load = useCallback(
     async (k: string) => {
       try {
-        const s = await api.adminState(k);
+        const [s, u] = await Promise.all([api.adminState(k), api.adminUsers(k)]);
         setState(s);
+        setUsers(u.users);
         setUnlocked(true);
       } catch (e) {
         setUnlocked(false);
@@ -38,6 +51,12 @@ export default function AdminPanel({ health, notify }: Props) {
     },
     [notify]
   );
+
+  // An admin-role session unlocks the panel without any key.
+  useEffect(() => {
+    if (me?.role === 'admin') void load(key);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [me?.role]);
 
   // Try a stored key exactly once when the server reports admin is enabled.
   // Never while typing — that would fire a request (and a failed attempt) per
@@ -62,6 +81,10 @@ export default function AdminPanel({ health, notify }: Props) {
   }
 
   function lock() {
+    if (me?.role === 'admin') {
+      notify('Admin access comes from your signed-in account');
+      return;
+    }
     try {
       localStorage.removeItem(KEY_STORAGE);
     } catch {
@@ -84,23 +107,24 @@ export default function AdminPanel({ health, notify }: Props) {
     }
   }
 
-  if (health && !health.adminEnabled) {
+  if (health && !adminAllowed) {
     return (
       <div className="admin">
         <h2 className="admin-title">Admin</h2>
         <p className="note">
           The admin panel is disabled. Set <code>ADMIN_KEY</code> in the <code>.env</code> file (any long random
-          string), restart the server, and the panel will ask for that key.
+          string), restart the server, and the panel will ask for that key — or sign in with an account that has the
+          admin role.
         </p>
       </div>
     );
   }
 
-  if (!unlocked) {
+  if (!unlocked && me?.role !== 'admin') {
     return (
       <div className="admin admin-login">
         <h2 className="admin-title">Admin</h2>
-        <p className="note">Enter the admin key from your .env file (ADMIN_KEY).</p>
+        <p className="note">Enter the admin key from your .env file (ADMIN_KEY), or sign in with an admin account.</p>
         <div className="row">
           <input
             type="password"
@@ -160,6 +184,9 @@ export default function AdminPanel({ health, notify }: Props) {
               >
                 {r.nsfw === true ? '⚠ NSFW' : r.nsfw === false ? 'clean' : 'unscreened'}
               </span>
+              <span className="chip" title="Owning user">
+                {users.find((u) => u.id === r.userId)?.username ?? 'unowned'}
+              </span>
               <span className="chip" title="IP that uploaded this reference">
                 {r.ip || 'no ip'}
               </span>
@@ -206,6 +233,93 @@ export default function AdminPanel({ health, notify }: Props) {
             </div>
           ))
         )}
+      </section>
+
+      <section className="admin-section">
+        <h3 className="admin-heading">Users ({users.length})</h3>
+        <p className="note">
+          Each account owns its prompts, variables, library and reference images. Resetting a password ends that
+          user's sessions immediately.
+        </p>
+        {users.map((u) => (
+          <div className="admin-user" key={u.id}>
+            <span className={`chip ${u.role === 'admin' ? 'accent' : ''}`}>{u.role}</span>
+            <span className="admin-ref-name" title={u.username}>
+              {u.username}
+            </span>
+            {u.totpEnabled && (
+              <span className="chip" title="Two-factor authentication is on">
+                2FA
+              </span>
+            )}
+            <span className="admin-ip-when">
+              {u.lastLoginAt ? `last login ${timeAgo(u.lastLoginAt)}` : 'never signed in'}
+            </span>
+            <input
+              type="password"
+              value={resetPw[u.id] ?? ''}
+              onChange={(e) => setResetPw((p) => ({ ...p, [u.id]: e.target.value }))}
+              placeholder="New password (8+)"
+              autoComplete="new-password"
+              aria-label={`New password for ${u.username}`}
+            />
+            <button
+              className="btn btn-small btn-ghost"
+              disabled={busy || (resetPw[u.id] ?? '').length < 8}
+              title={`Reset ${u.username}'s password and end their sessions`}
+              onClick={() =>
+                act(async () => {
+                  await api.adminResetPassword(key, u.id, resetPw[u.id]);
+                  setResetPw((p) => ({ ...p, [u.id]: '' }));
+                  notify(`Password reset for ${u.username} — their sessions were ended`);
+                })
+              }
+            >
+              Reset password
+            </button>
+          </div>
+        ))}
+        <div className="row admin-user-new">
+          <input
+            value={newUser.username}
+            onChange={(e) => setNewUser((n) => ({ ...n, username: e.target.value }))}
+            placeholder="New username"
+            aria-label="New username"
+          />
+          <input
+            type="password"
+            value={newUser.password}
+            onChange={(e) => setNewUser((n) => ({ ...n, password: e.target.value }))}
+            placeholder="Password (8+)"
+            autoComplete="new-password"
+            aria-label="New user password"
+          />
+          <select
+            value={newUser.role}
+            onChange={(e) => setNewUser((n) => ({ ...n, role: e.target.value as 'admin' | 'user' }))}
+            aria-label="New user role"
+          >
+            <option value="user">user</option>
+            <option value="admin">admin</option>
+          </select>
+          <button
+            className="btn btn-small"
+            disabled={busy || newUser.username.trim().length < 3 || newUser.password.length < 8}
+            onClick={() =>
+              act(async () => {
+                await api.adminCreateUser(key, {
+                  username: newUser.username.trim(),
+                  password: newUser.password,
+                  role: newUser.role,
+                });
+                setNewUser({ username: '', password: '', role: 'user' });
+                notify('User created');
+              })
+            }
+          >
+            Add user
+          </button>
+        </div>
       </section>
 
       <section className="admin-section">
