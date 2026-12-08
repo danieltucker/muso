@@ -1,0 +1,29 @@
+# Musō 夢想 — image studio
+#
+# Deploy with Docker Compose (or point Dockhand's Git integration at this repo).
+# Secrets come from the environment / a .env file next to this compose file —
+# never from the image.
+services:
+  muso:
+    build: .
+    container_name: muso
+    restart: unless-stopped
+    ports:
+      # Host:container. Change the host port if 5180 is taken, e.g. "127.0.0.1:5180:5180"
+      # to keep it off the network entirely (behind a reverse proxy / VPN).
+      - "5180:5180"
+    environment:
+      # Required — your OpenRouter key (openrouter.ai/keys)
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:?set OPENROUTER_API_KEY in the environment or .env}
+      # Optional — models and admin key
+      IMAGE_MODEL: ${IMAGE_MODEL:-google/gemini-nano-banana-3}
+      ASSISTANT_MODEL: ${ASSISTANT_MODEL:-anthropic/claude-sonnet-4.5}
+      ADMIN_KEY: ${ADMIN_KEY:-}
+      OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}
+    volumes:
+      # Library, prompts, variables, settings and generated images live here.
+      # Back this volume up to keep your library.
+      - muso-data:/app/server/data
+
+volumes:
+  muso-data:

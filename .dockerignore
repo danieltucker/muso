@@ -1,0 +1,11 @@
+# Never bake secrets or local state into the image
+.env
+server/data
+
+# Build artifacts and dependencies (the image rebuilds them)
+node_modules
+**/node_modules
+client/dist
+.git
+*.log
+.DS_Store

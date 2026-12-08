@@ -96,6 +96,51 @@ phone browser use **Add to Home Screen** to install it like an app.
 > Musō has no authentication and is meant for your local network only. Don't
 > expose port 5180 to the internet.
 
+## Self-hosting with Docker (Dockhand / any Compose host)
+
+The repo ships a multi-stage `Dockerfile` and `docker-compose.yml`, so any
+Compose-based host — including [Dockhand](https://dockhand.pro/)'s Git-integrated
+stacks — can build and run it.
+
+**Quickstart (any Docker host):**
+
+```bash
+git clone https://github.com/danieltucker/muso.git
+cd muso
+echo "OPENROUTER_API_KEY=sk-or-…" > .env   # compose reads this for substitution
+docker compose up -d --build
+```
+
+Or in **Dockhand**: create a stack from the Git repo `danieltucker/muso`, and set
+`OPENROUTER_API_KEY` (plus optionally `IMAGE_MODEL`, `ASSISTANT_MODEL`,
+`ADMIN_KEY`) in the stack's environment. Dockhand builds the image from the
+`Dockerfile` and runs the compose stack.
+
+**Environment variables**
+
+| Variable              | Required | Default                          | Purpose                          |
+| --------------------- | -------- | -------------------------------- | -------------------------------- |
+| `OPENROUTER_API_KEY`  | yes      | —                                | Powers generation + designer     |
+| `IMAGE_MODEL`         | no       | `google/gemini-nano-banana-3`    | Image generation model           |
+| `ASSISTANT_MODEL`     | no       | `anthropic/claude-sonnet-4.5`    | Prompt designer model            |
+| `ADMIN_KEY`           | no       | *(admin panel disabled)*         | Enables the Admin tab            |
+| `OPENROUTER_BASE_URL` | no       | `https://openrouter.ai/api/v1`   | OpenRouter endpoint              |
+| `PORT`                | no       | `5180`                           | Listen port inside the container |
+
+**Storage** — everything persistent lives in `/app/server/data` (generated
+images, reference images, prompt library, variables, settings, history). The
+compose file mounts it as the `muso-data` volume; back that volume up to keep
+your library. The image itself is stateless.
+
+**Updating** — push changes to GitHub and let Dockhand pull/rebuild (its Git
+integration), or run `docker compose up -d --build` on the host.
+
+**Security note** — Musō has no user login. Anyone who can reach the port can
+generate images (spending your OpenRouter credits) and browse your library.
+Keep it on your LAN/VPN (e.g. Tailscale), bind to `127.0.0.1` behind an
+authenticated reverse proxy, or use a host-level firewall. `ADMIN_KEY` only
+gates the Admin panel, not the main app.
+
 ## Prompt variables
 
 Write a template like:
