@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
 import { buildResolution, extractMentions, extractVariables, rollRandoms, substitute } from '../template';
 import { loadRecents, timeAgo } from '../lib/recents';
@@ -56,6 +56,24 @@ export default function PromptPanel({
   const [designerOpen, setDesignerOpen] = useState(false);
   const [recents, setRecents] = useState<RecentPrompt[]>([]);
   const [varAddSignal, setVarAddSignal] = useState(0);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  // Keep the composer at least as tall as the visible panel, so Generate is
+  // anchored to the bottom of the first screen and everything else scrolls below.
+  useEffect(() => {
+    const root = rootRef.current;
+    const panel = root?.parentElement;
+    if (!root || !panel) return;
+    const update = () => {
+      const cs = getComputedStyle(panel);
+      const h = panel.clientHeight - parseFloat(cs.paddingTop || '0') - parseFloat(cs.paddingBottom || '0');
+      root.style.setProperty('--panel-h', `${Math.max(Math.round(h), 320)}px`);
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(panel);
+    return () => ro.disconnect();
+  }, []);
 
   useEffect(() => {
     api
@@ -196,8 +214,8 @@ export default function PromptPanel({
   }
 
   return (
-    <div>
-      <section className="panel-section">
+    <div ref={rootRef}>
+      <section className="panel-section composer">
         <HighlightEditor
           value={template}
           onChange={onTemplateChange}

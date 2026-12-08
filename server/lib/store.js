@@ -27,14 +27,14 @@ const HISTORY_LIMIT = 200;
 const IPLOG_LIMIT = 500;
 
 export const DEFAULT_CATEGORIES = [
-  'Wallpaper',
+  'Nature',
+  'Space',
+  'Cityscape',
+  'Abstract',
   'Illustration',
   'Photograph',
-  'Icon',
-  'Poster',
-  'Concept art',
-  'Logo',
-  'Sprite',
+  'Fantasy',
+  'Minimal',
   'Other',
 ];
 

@@ -64,11 +64,18 @@ export default function ImagesLibrary({
 
   const q = query.trim().toLowerCase();
 
+  /** Entries whose category is no longer in the approved list fall into Uncategorized. */
+  function categoryOf(entry: HistoryEntry): string {
+    const c = entry.category || '';
+    if (!c) return UNCATEGORIZED;
+    return categories.includes(c) ? c : UNCATEGORIZED;
+  }
+
   /** Shared predicate so facets can exclude their own dimension. */
   function matches(entry: HistoryEntry, except: 'tags' | 'category' | 'none' = 'none'): boolean {
     const m = meta.get(entry.id);
     if (savedOnly && !entry.saved) return false;
-    if (except !== 'category' && category !== null && (entry.category || UNCATEGORIZED) !== category) return false;
+    if (except !== 'category' && category !== null && categoryOf(entry) !== category) return false;
     if (
       except !== 'tags' &&
       tags.length &&
@@ -102,7 +109,7 @@ export default function ImagesLibrary({
     const counts = new Map<string, number>();
     for (const entry of history) {
       if (!matches(entry, 'category')) continue;
-      const key = entry.category || UNCATEGORIZED;
+      const key = categoryOf(entry);
       counts.set(key, (counts.get(key) ?? 0) + 1);
     }
     return counts;
@@ -198,9 +205,9 @@ export default function ImagesLibrary({
                 key={name}
                 className={`chip ${tags.includes(name) ? 'accent' : ''}`}
                 onClick={() => toggleTag(name)}
-                title={`${count} image${count === 1 ? '' : 's'}`}
+                title={`${count} image${count === 1 ? '' : 's'} — ranked by popularity`}
               >
-                {name} <span className="lib-count">{count}</span>
+                {name}
               </button>
             ))}
           </div>
@@ -291,7 +298,7 @@ export default function ImagesLibrary({
               className="btn btn-small"
               onClick={onBackfill}
               disabled={Boolean(backfill)}
-              title="Ask the assistant model to tag older images"
+              title="Ask the assistant model to tag images missing metadata or filed under an old category"
             >
               {backfill
                 ? `Tagging ${backfill.done} of ${backfill.total}…`

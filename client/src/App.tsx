@@ -131,15 +131,24 @@ export default function App() {
     }
   }, []);
 
-  const untaggedCount = useMemo(
-    () => history.filter((h) => !h.tags?.length || !h.description).length,
-    [history]
+  const configuredCategories = health?.categories ?? [];
+
+  /** Entries needing (re-)tagging: missing metadata, or filed under a category no longer approved. */
+  const needsTagging = useCallback(
+    (h: HistoryEntry): boolean => {
+      if (!h.tags?.length || !h.description) return true;
+      if (configuredCategories.length && !(h.category && configuredCategories.includes(h.category))) return true;
+      return false;
+    },
+    [configuredCategories]
   );
 
-  /** Sequentially tag every library entry that is still missing tags/description. */
+  const untaggedCount = useMemo(() => history.filter(needsTagging).length, [history, needsTagging]);
+
+  /** Sequentially tag every library entry that still needs (re-)tagging. */
   const backfillTags = useCallback(async () => {
     if (backfill) return;
-    const targets = history.filter((h) => !h.tags?.length || !h.description);
+    const targets = history.filter(needsTagging);
     if (!targets.length) return;
     setBackfill({ done: 0, total: targets.length });
     for (let i = 0; i < targets.length; i += 1) {
@@ -148,7 +157,7 @@ export default function App() {
     }
     setBackfill(null);
     notify('Library tagging complete');
-  }, [history, backfill, classifyEntry, notify]);
+  }, [history, backfill, needsTagging, classifyEntry, notify]);
 
   const generate = useCallback(async () => {
     if (!params || generating || !template.trim()) return;

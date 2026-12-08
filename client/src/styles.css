@@ -203,6 +203,27 @@ code {
   overflow-y: auto;
   padding: 14px;
   min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* The prompt composer (editor + Generate) fills the panel so the button
+   anchors to the bottom of the first screen; everything else scrolls below. */
+.side-body > div {
+  flex-grow: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.composer {
+  flex-grow: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: var(--panel-h, 420px);
+}
+
+.composer .highlight-editor {
+  flex-grow: 1;
 }
 
 .stage-wrap {
@@ -484,8 +505,9 @@ textarea {
   background: transparent;
   color: transparent;
   caret-color: var(--accent);
-  min-height: 130px;
-  resize: vertical;
+  height: 100%;
+  min-height: 220px;
+  resize: none;
   outline: none;
   /* Hide the scrollbar so both layers wrap identically; wheel/touch still scrolls. */
   scrollbar-width: none;
@@ -607,6 +629,17 @@ mark.var-highlight-unknown {
 /* Slash command menu */
 .slash-menu {
   max-height: 320px;
+}
+
+/* Floating menus anchor to the caret inside the editor and never affect
+   layout (the in-flow VariablesSection dropdown keeps the default style). */
+.ac-list.floating {
+  position: absolute;
+  z-index: 30;
+  margin: 0;
+  width: min(340px, calc(100% - 16px));
+  max-height: 280px;
+  box-shadow: var(--shadow);
 }
 
 .ac-group {

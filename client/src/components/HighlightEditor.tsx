@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 export interface Suggestion {
   name: string;
@@ -70,10 +70,48 @@ interface AcState {
   index: number;
 }
 
+/** Measure the caret's position inside the textarea using a mirror div (Confluence-style anchoring). */
+function measureCaret(ta: HTMLTextAreaElement, position: number): { top: number; left: number; lineHeight: number } {
+  const cs = getComputedStyle(ta);
+  const mirror = document.createElement('div');
+  const props = [
+    'boxSizing', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft',
+    'fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing',
+    'wordSpacing', 'textIndent', 'textTransform', 'whiteSpace', 'overflowWrap', 'wordBreak',
+  ] as const;
+  for (const p of props) {
+    (mirror.style as unknown as Record<string, string>)[p] = cs[p];
+  }
+  mirror.style.position = 'absolute';
+  mirror.style.visibility = 'hidden';
+  mirror.style.pointerEvents = 'none';
+  mirror.style.top = '0';
+  mirror.style.left = '0';
+  mirror.style.border = '0';
+  mirror.style.width = `${ta.clientWidth}px`;
+  mirror.style.height = 'auto';
+
+  const text = ta.value;
+  mirror.appendChild(document.createTextNode(text.slice(0, position)));
+  const marker = document.createElement('span');
+  marker.textContent = '\u200b';
+  mirror.appendChild(marker);
+  mirror.appendChild(document.createTextNode(text.slice(position)));
+
+  (ta.offsetParent || document.body).appendChild(mirror);
+  const top = marker.offsetTop;
+  const left = marker.offsetLeft;
+  mirror.remove();
+
+  const lineHeight = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.4;
+  return { top, left, lineHeight };
+}
+
 /**
  * A textarea with a synced backdrop layer that highlights {{variables}} (yellow)
  * and @image mentions (cyan). Autocomplete fires on {{ and @; typing / opens a
  * Confluence-style command menu for variables, image mentions and output params.
+ * Menus float at the caret — they never push the layout around.
  * The textarea text is transparent (caret stays visible); all visible glyphs
  * come from the backdrop, which must share identical metrics with the textarea.
  */
@@ -90,9 +128,36 @@ export default function HighlightEditor({
 }: Props) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
+  const editorRef = useRef<HTMLDivElement>(null);
   const pendingCaret = useRef<number | null>(null);
   const [ac, setAc] = useState<AcState | null>(null);
   const [slash, setSlash] = useState<SlashState | null>(null);
+  const [menuPos, setMenuPos] = useState<{ top?: number; bottom?: number; left: number } | null>(null);
+
+  const menuOpen = Boolean(ac || slash);
+
+  // Anchor the floating menu to the caret line (Confluence-style) — never in
+  // flow, so opening it never moves the page around.
+  useLayoutEffect(() => {
+    const ta = textareaRef.current;
+    const editor = editorRef.current;
+    if (!ta || !editor || !menuOpen) {
+      setMenuPos(null);
+      return;
+    }
+    const pos = ta.selectionStart ?? ta.value.length;
+    const { top, left, lineHeight } = measureCaret(ta, pos);
+    const caretY = top - ta.scrollTop;
+    const editorH = editor.clientHeight;
+    const maxLeft = Math.max(4, editor.clientWidth - 300);
+    const clampedLeft = Math.max(4, Math.min(left - ta.scrollLeft, maxLeft));
+    const below = caretY < editorH * 0.55;
+    setMenuPos(
+      below
+        ? { top: caretY + lineHeight + 4, left: clampedLeft }
+        : { bottom: Math.max(4, editorH - caretY + 4), left: clampedLeft }
+    );
+  }, [ac, slash, value, menuOpen]);
 
   useEffect(() => {
     const ta = textareaRef.current;
@@ -342,7 +407,7 @@ export default function HighlightEditor({
   let slashFlatIndex = -1;
 
   return (
-    <div className="highlight-editor">
+    <div className="highlight-editor" ref={editorRef}>
       <div className="highlight-backdrop" ref={backdropRef} aria-hidden="true">
         {parts}
         {'\n'}
@@ -361,8 +426,8 @@ export default function HighlightEditor({
         spellCheck={false}
       />
 
-      {slash && slashItems.length > 0 && (
-        <div className="ac-list slash-menu">
+      {slash && slashItems.length > 0 && menuPos && (
+        <div className="ac-list slash-menu floating" style={menuPos}>
           {slashGroups.map((group) => (
             <div key={group.title}>
               <div className="ac-group">{group.title}</div>
@@ -412,8 +477,8 @@ export default function HighlightEditor({
         </div>
       )}
 
-      {ac && acMatches.length > 0 && (
-        <div className="ac-list">
+      {ac && acMatches.length > 0 && menuPos && (
+        <div className="ac-list floating" style={menuPos}>
           {acMatches.map((s, i) => (
             <button
               type="button"
