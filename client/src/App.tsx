@@ -473,7 +473,13 @@ export default function App() {
             </button>
           </span>
         </div>
-        <PromptDesigner key={designerKey} template={template} onUsePrompt={applyDesignedPrompt} notify={notify} />
+        <PromptDesigner
+          key={designerKey}
+          template={template}
+          images={images}
+          onUsePrompt={applyDesignedPrompt}
+          notify={notify}
+        />
       </div>
 
       {toast && <div className={`toast toast-${toast.kind}`}>{toast.text}</div>}

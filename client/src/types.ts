@@ -100,6 +100,8 @@ export interface SavedPrompt {
 export interface AssistantMessage {
   role: 'user' | 'assistant';
   content: string;
+  /** data URLs of images attached to this message (user turns) */
+  images?: string[];
 }
 
 export interface Health {

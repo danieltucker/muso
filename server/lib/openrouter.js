@@ -106,14 +106,30 @@ export async function generateImages({ prompt, images = [], params = {} }) {
   };
 }
 
-/** Prompt designer — a plain chat completion against the configured text model. */
+/**
+ * Prompt designer — a chat completion against the configured text model.
+ * User messages may carry images (data URLs); they are forwarded as image
+ * parts so the model can see them. Only data:image URLs are accepted.
+ */
 export async function designPrompt({ system, messages }) {
   const { assistantModel } = openRouterConfig();
 
   const msgs = [];
   if (system) msgs.push({ role: 'system', content: system });
   for (const m of messages) {
-    msgs.push({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.content ?? '') });
+    const role = m.role === 'assistant' ? 'assistant' : 'user';
+    const text = String(m.content ?? '');
+    const images = Array.isArray(m.images)
+      ? m.images.filter((u) => typeof u === 'string' && u.startsWith('data:image'))
+      : [];
+    if (role === 'user' && images.length) {
+      msgs.push({
+        role,
+        content: [{ type: 'text', text }, ...images.map((url) => ({ type: 'image_url', image_url: { url } }))],
+      });
+    } else {
+      msgs.push({ role, content: text });
+    }
   }
 
   const resp = await post('/chat/completions', { model: assistantModel, messages: msgs });

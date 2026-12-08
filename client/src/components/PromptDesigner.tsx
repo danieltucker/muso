@@ -1,13 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
+import { shrinkToDataUrl } from '../lib/image';
 import { extractMentions, extractVariables } from '../template';
-import type { AssistantMessage, Notify } from '../types';
+import type { AssistantMessage, Notify, SourceImage } from '../types';
 
 interface Props {
   template: string;
+  /** reference images the user can attach to the conversation */
+  images: SourceImage[];
   onUsePrompt: (prompt: string) => void;
   notify: Notify;
 }
+
+const MAX_ATTACHMENTS = 4;
 
 function promptBlocks(content: string): string[] {
   return [...content.matchAll(/```prompt\s*\n([\s\S]*?)```/g)]
@@ -15,17 +20,20 @@ function promptBlocks(content: string): string[] {
     .filter(Boolean);
 }
 
-export default function PromptDesigner({ template, onUsePrompt, notify }: Props) {
+export default function PromptDesigner({ template, images, onUsePrompt, notify }: Props) {
   const [messages, setMessages] = useState<AssistantMessage[]>([]);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
+  const [attachments, setAttachments] = useState<string[]>([]);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
 
   // Keep the newest message in view inside the chat window.
   useEffect(() => {
     const log = logRef.current;
     if (log) log.scrollTop = log.scrollHeight;
-  }, [messages, busy]);
+  }, [messages, busy, attachments]);
 
   function systemPrompt(): string {
     const varNames = extractVariables(template);
@@ -33,6 +41,7 @@ export default function PromptDesigner({ template, onUsePrompt, notify }: Props)
     const lines = [
       'You are the prompt designer inside Muso, a local image-generation studio. Your job is to guide the user toward an excellent image prompt — ask about subject, composition, lighting, style, camera terms, materials and mood when things are vague, and propose concrete rewrites when asked.',
       'Images are generated with Nano Banana models through OpenRouter, which respond well to specific visual language.',
+      'The user can attach images to their messages. When images are attached, ground everything in what they actually show; if asked for a prompt based on an image, write one that would recreate it — subject, style, lighting, composition and mood — inside a `prompt` block.',
     ];
     if (template.trim()) {
       lines.push(
@@ -51,12 +60,69 @@ export default function PromptDesigner({ template, onUsePrompt, notify }: Props)
     return lines.join('\n');
   }
 
+  function addAttachments(urls: string[]) {
+    setAttachments((prev) => {
+      const room = MAX_ATTACHMENTS - prev.length;
+      if (room <= 0) {
+        notify(`Up to ${MAX_ATTACHMENTS} images per message`, 'error');
+        return prev;
+      }
+      if (urls.length > room) notify(`Only ${room} more image${room === 1 ? '' : 's'} fit`, 'error');
+      return [...prev, ...urls.slice(0, room)];
+    });
+  }
+
+  /** Attach files picked in the file dialog — downscaled so requests stay small. */
+  async function attachFiles(list: FileList | null) {
+    if (!list?.length) return;
+    setMenuOpen(false);
+    const all = Array.from(list);
+    const isImage = all.filter((f) => f.type.startsWith('image/'));
+    if (isImage.length !== all.length) notify('Only image files can be attached', 'error');
+    const room = MAX_ATTACHMENTS - attachments.length;
+    if (isImage.length > room) notify(`Up to ${MAX_ATTACHMENTS} images per message`, 'error');
+    const urls: string[] = [];
+    for (const file of isImage.slice(0, Math.max(0, room))) {
+      const objUrl = URL.createObjectURL(file);
+      try {
+        urls.push(await shrinkToDataUrl(objUrl, 768));
+      } catch {
+        notify(`Could not read ${file.name}`, 'error');
+      } finally {
+        URL.revokeObjectURL(objUrl);
+      }
+    }
+    if (urls.length) addAttachments(urls);
+  }
+
+  /** Attach one of the user's reference images by fetching + downscaling it. */
+  async function attachReference(img: SourceImage) {
+    setMenuOpen(false);
+    if (attachments.length >= MAX_ATTACHMENTS) {
+      notify(`Up to ${MAX_ATTACHMENTS} images per message`, 'error');
+      return;
+    }
+    try {
+      const dataUrl = await shrinkToDataUrl(img.url, 768);
+      addAttachments([dataUrl]);
+    } catch (e) {
+      notify(`Could not attach “${img.name}” — ${(e as Error).message}`, 'error');
+    }
+  }
+
   async function send(text?: string) {
-    const content = (text ?? input).trim();
-    if (!content || busy) return;
-    const nextMessages: AssistantMessage[] = [...messages, { role: 'user', content }];
+    const typed = (text ?? input).trim();
+    if (busy || (!typed && !attachments.length)) return;
+    const content =
+      typed ||
+      `Write an image-generation prompt for the attached ${attachments.length > 1 ? 'images' : 'image'} — describe its subject, style, lighting, composition and mood.`;
+    const nextMessages: AssistantMessage[] = [
+      ...messages,
+      attachments.length ? { role: 'user', content, images: attachments } : { role: 'user', content },
+    ];
     setMessages(nextMessages);
     if (text === undefined) setInput('');
+    setAttachments([]);
     setBusy(true);
     try {
       const res = await api.assist({ system: systemPrompt(), messages: nextMessages });
@@ -77,11 +143,19 @@ export default function PromptDesigner({ template, onUsePrompt, notify }: Props)
       <div className="chat-log" ref={logRef}>
         {messages.length === 0 && (
           <p className="note designer-empty">
-            Chat with the designer — describe what you’re after, ask for a rewrite, or start with a suggestion below.
+            Chat with the designer — describe what you’re after, attach an image and ask for a prompt, or start with
+            a suggestion below.
           </p>
         )}
         {messages.map((m, i) => (
           <div key={i} className={`bubble ${m.role}`}>
+            {!!m.images?.length && (
+              <div className="bubble-images">
+                {m.images.map((src, j) => (
+                  <img key={j} src={src} alt="" />
+                ))}
+              </div>
+            )}
             {m.content}
             {m.role === 'assistant' &&
               promptBlocks(m.content).map((block, j) => (
@@ -105,6 +179,14 @@ export default function PromptDesigner({ template, onUsePrompt, notify }: Props)
         {busy && <div className="bubble assistant muted">Designing…</div>}
       </div>
 
+      {attachments.length > 0 && (
+        <div className="designer-quick">
+          <button type="button" className="btn btn-small" disabled={busy} onClick={() => send()}>
+            ✦ Prompt from image
+          </button>
+        </div>
+      )}
+
       {hasPrompt && (
         <div className="designer-quick">
           <button
@@ -124,9 +206,7 @@ export default function PromptDesigner({ template, onUsePrompt, notify }: Props)
             className="btn btn-small"
             disabled={busy}
             onClick={() =>
-              send(
-                `Suggest three distinct creative variations of this prompt, each in its own \`\`\`prompt block:\n\n${template}`
-              )
+              send(`Suggest three distinct creative variations of this prompt, each in its own \`\`\`prompt block:\n\n${template}`)
             }
           >
             ✦ Variations
@@ -134,7 +214,35 @@ export default function PromptDesigner({ template, onUsePrompt, notify }: Props)
         </div>
       )}
 
+      {attachments.length > 0 && (
+        <div className="designer-attachments">
+          {attachments.map((src, i) => (
+            <div className="designer-attachment" key={`${i}-${src.length}`}>
+              <img src={src} alt="" />
+              <button
+                aria-label="Remove attachment"
+                title="Remove"
+                onClick={() => setAttachments((a) => a.filter((_, j) => j !== i))}
+              >
+                ✕
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
       <div className="designer-ask">
+        <button
+          type="button"
+          className="designer-attach"
+          onClick={() => setMenuOpen((o) => !o)}
+          disabled={busy}
+          title="Attach an image"
+          aria-label="Attach an image"
+          aria-expanded={menuOpen}
+        >
+          ✚
+        </button>
         <input
           type="text"
           value={input}
@@ -146,19 +254,63 @@ export default function PromptDesigner({ template, onUsePrompt, notify }: Props)
             }
           }}
           placeholder={
-            messages.length > 0
-              ? 'Reply to the designer…'
-              : hasPrompt
-                ? 'Ask for an improvement — e.g. “more cinematic, golden hour”'
-                : 'Write a prompt first, then chat with the designer'
+            attachments.length
+              ? 'Ask about the attached image…'
+              : messages.length > 0
+                ? 'Reply to the designer…'
+                : hasPrompt
+                  ? 'Ask for an improvement — e.g. “more cinematic, golden hour”'
+                  : 'Write a prompt first, then chat with the designer'
           }
           aria-label="Chat with the prompt designer"
           spellCheck={false}
         />
-        <button className="btn btn-primary" onClick={() => send()} disabled={busy || !input.trim()}>
+        <button className="btn btn-primary" onClick={() => send()} disabled={busy || (!input.trim() && !attachments.length)}>
           {busy ? '…' : 'Send'}
         </button>
       </div>
+
+      <input
+        ref={fileRef}
+        type="file"
+        accept="image/*"
+        multiple
+        hidden
+        onChange={(e) => {
+          void attachFiles(e.target.files);
+          e.target.value = '';
+        }}
+      />
+
+      {menuOpen && (
+        <>
+          <div className="designer-menu-backdrop" onClick={() => setMenuOpen(false)} />
+          <div className="designer-menu" role="menu" aria-label="Attach an image">
+            <button type="button" role="menuitem" onClick={() => fileRef.current?.click()}>
+              Upload image…
+            </button>
+            {images.length > 0 && (
+              <>
+                <div className="designer-menu-label">Reference images</div>
+                <div className="designer-menu-refs">
+                  {images.map((img) => (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      key={img.id}
+                      title={`Attach @${img.token} — ${img.name}`}
+                      onClick={() => void attachReference(img)}
+                    >
+                      <img src={img.url} alt="" />
+                      <span>@{img.token}</span>
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        </>
+      )}
     </>
   );
 }
