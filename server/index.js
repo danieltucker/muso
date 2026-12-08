@@ -21,6 +21,14 @@ import {
   classifyImage,
   screenReference,
 } from './lib/openrouter.js';
+import {
+  hashPassword,
+  verifyPassword,
+  generateTotpSecret,
+  verifyTotp,
+  totpUri,
+  publicUser,
+} from './lib/auth.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CLIENT_DIST = path.resolve(__dirname, '..', 'client', 'dist');
@@ -56,6 +64,88 @@ app.use((req, res, next) => {
 // Small helper so async handlers funnel errors through the middleware.
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
+// ── Sessions & auth gate ──────────────────────────────────────────────────────
+const SESSION_COOKIE = 'muso_session';
+const SESSION_MAX_AGE_S = 30 * 24 * 60 * 60;
+const OPEN_SIGNUP = String(process.env.OPEN_SIGNUP ?? 'true').toLowerCase() !== 'false';
+
+function parseCookies(req) {
+  const out = {};
+  for (const part of String(req.headers.cookie || '').split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    out[part.slice(0, idx).trim()] = decodeURIComponent(part.slice(idx + 1).trim());
+  }
+  return out;
+}
+
+const sessionToken = (req) => parseCookies(req)[SESSION_COOKIE] || '';
+
+function currentUser(req) {
+  const sess = store.getSession(sessionToken(req));
+  return sess ? store.findUserById(sess.userId) : null;
+}
+
+function setSessionCookie(res, token) {
+  res.setHeader(
+    'Set-Cookie',
+    `${SESSION_COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_MAX_AGE_S}`
+  );
+}
+
+function clearSessionCookie(res) {
+  res.setHeader('Set-Cookie', `${SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`);
+}
+
+// While no accounts exist the app runs open (single-tenant legacy mode); the
+// first registration creates the admin owner and claims the pre-account data.
+app.use((req, res, next) => {
+  req.user = currentUser(req);
+  next();
+});
+
+function requireAuth(req, res, next) {
+  if (store.listUsers().length === 0) return next();
+  if (!req.user) {
+    return res.status(401).json({ error: 'Sign in to use Musō.', code: 'auth-required' });
+  }
+  next();
+}
+
+/** Entry the session owns (open mode: any entry). */
+function ownedHistoryEntry(req, id) {
+  const entry = store.listHistory().find((h) => h.id === id);
+  if (!entry) return null;
+  if (req.user && entry.userId !== req.user.id) return null;
+  return entry;
+}
+
+// Login brute-force protection, same shape as the admin gate.
+const authAttempts = new Map();
+const AUTH_MAX_FAILS = 8;
+const AUTH_LOCK_MS = 15 * 60 * 1000;
+
+function authLockedMinutes(req) {
+  const rec = authAttempts.get(req.ip || req.socket?.remoteAddress || 'unknown');
+  if (!rec || rec.lockedUntil <= Date.now()) return 0;
+  return Math.max(1, Math.ceil((rec.lockedUntil - Date.now()) / 60000));
+}
+
+function noteAuthFail(req) {
+  const ip = req.ip || req.socket?.remoteAddress || 'unknown';
+  const rec = authAttempts.get(ip) || { fails: 0, lockedUntil: 0 };
+  rec.fails += 1;
+  if (rec.fails >= AUTH_MAX_FAILS) {
+    rec.lockedUntil = Date.now() + AUTH_LOCK_MS;
+    rec.fails = 0;
+  }
+  authAttempts.set(ip, rec);
+}
+
+function clearAuthFails(req) {
+  authAttempts.delete(req.ip || req.socket?.remoteAddress || 'unknown');
+}
+
 // ── Admin brute-force protection ─────────────────────────────────────────────
 // Failed admin-key attempts are counted per IP. After ADMIN_MAX_FAILS misses
 // the address is locked out for ADMIN_LOCK_MS; a correct key clears the count.
@@ -74,12 +164,13 @@ function adminKeyMatches(provided) {
   return crypto.timingSafeEqual(a, b);
 }
 
-/** Gate for the admin panel. Enabled only when ADMIN_KEY is set in .env. */
+/** Gate for the admin panel: ADMIN_KEY, or a signed-in user with the admin role. */
 function requireAdmin(req, res, next) {
+  if (req.user?.role === 'admin') return next();
   const key = process.env.ADMIN_KEY;
   if (!key) {
     return res.status(403).json({
-      error: 'The admin panel is disabled. Set ADMIN_KEY in .env and restart the server to enable it.',
+      error: 'The admin panel is disabled. Set ADMIN_KEY in .env, or sign in with an admin account.',
     });
   }
 
@@ -135,10 +226,135 @@ app.get('/api/health', (req, res) => {
   });
 });
 
+// ── Auth ──────────────────────────────────────────────────────────────────────
+app.get('/api/auth/me', (req, res) => {
+  res.json({
+    user: publicUser(req.user),
+    openMode: store.listUsers().length === 0,
+    signupOpen: OPEN_SIGNUP,
+  });
+});
+
+app.post(
+  '/api/auth/register',
+  wrap(async (req, res) => {
+    const locked = authLockedMinutes(req);
+    if (locked) {
+      throw new ApiError(429, `Too many attempts — locked for about ${locked} minute${locked === 1 ? '' : 's'}.`);
+    }
+    const { username, password } = req.body || {};
+    const name = String(username || '').trim();
+    if (!/^[A-Za-z0-9_-]{3,32}$/.test(name)) {
+      throw new ApiError(400, 'Username must be 3-32 letters, numbers, hyphens or underscores.');
+    }
+    if (String(password || '').length < 8) throw new ApiError(400, 'Password must be at least 8 characters.');
+    if (store.findUserByUsername(name)) throw new ApiError(409, 'That username is taken.');
+    const first = store.listUsers().length === 0;
+    if (!first && !OPEN_SIGNUP) {
+      throw new ApiError(403, 'Sign-ups are disabled (OPEN_SIGNUP=false). Ask an admin to create your account.');
+    }
+    const { salt, hash } = hashPassword(password);
+    // The first account becomes the admin owner and claims pre-account data.
+    const user = store.addUser({ username: name, passwordHash: hash, salt, role: first ? 'admin' : 'user' });
+    const claimed = first ? store.claimLegacy(user.id) : null;
+    const token = store.createSession(user.id);
+    setSessionCookie(res, token);
+    res.json({ user: publicUser(user), claimed });
+  })
+);
+
+app.post(
+  '/api/auth/login',
+  wrap(async (req, res) => {
+    const locked = authLockedMinutes(req);
+    if (locked) {
+      throw new ApiError(429, `Too many attempts — locked for about ${locked} minute${locked === 1 ? '' : 's'}.`);
+    }
+    const { username, password, totp } = req.body || {};
+    const user = store.findUserByUsername(String(username || '').trim());
+    if (!user || !verifyPassword(String(password || ''), user.salt, user.passwordHash)) {
+      noteAuthFail(req);
+      throw new ApiError(401, 'Invalid username or password.');
+    }
+    if (user.totpSecret) {
+      const code = String(totp || '').trim();
+      if (!/^\d{6}$/.test(code)) {
+        throw new ApiError(401, 'Enter the 6-digit code from your authenticator app.', 'totp-required');
+      }
+      if (!verifyTotp(user.totpSecret, code)) {
+        noteAuthFail(req);
+        throw new ApiError(401, 'That code did not match.');
+      }
+    }
+    clearAuthFails(req);
+    store.updateUser(user.id, { lastLoginAt: new Date().toISOString() });
+    const token = store.createSession(user.id);
+    setSessionCookie(res, token);
+    res.json({ user: publicUser(store.findUserById(user.id)) });
+  })
+);
+
+app.post('/api/auth/logout', (req, res) => {
+  const token = sessionToken(req);
+  if (token) store.deleteSession(token);
+  clearSessionCookie(res);
+  res.json({ ok: true });
+});
+
+app.post(
+  '/api/auth/password',
+  requireAuth,
+  wrap(async (req, res) => {
+    const { current, next: newPassword } = req.body || {};
+    if (!verifyPassword(String(current || ''), req.user.salt, req.user.passwordHash)) {
+      throw new ApiError(401, 'Current password is incorrect.');
+    }
+    if (String(newPassword || '').length < 8) throw new ApiError(400, 'New password must be at least 8 characters.');
+    const { salt, hash } = hashPassword(newPassword);
+    store.updateUser(req.user.id, { passwordHash: hash, salt });
+    // keep this session alive, drop every other one
+    store.deleteSessionsExcept(sessionToken(req));
+    res.json({ ok: true });
+  })
+);
+
+app.post('/api/auth/2fa/start', requireAuth, (req, res) => {
+  const secret = generateTotpSecret();
+  store.updateUser(req.user.id, { totpPending: secret });
+  res.json({ secret, uri: totpUri(secret, req.user.username) });
+});
+
+app.post(
+  '/api/auth/2fa/enable',
+  requireAuth,
+  wrap(async (req, res) => {
+    const pending = req.user.totpPending;
+    if (!pending) throw new ApiError(400, 'Start 2FA enrolment first.');
+    if (!verifyTotp(pending, String(req.body?.code || ''))) {
+      throw new ApiError(400, 'That code did not match — check your authenticator app and try again.');
+    }
+    store.updateUser(req.user.id, { totpSecret: pending, totpPending: null });
+    res.json({ user: publicUser(store.findUserById(req.user.id)) });
+  })
+);
+
+app.post(
+  '/api/auth/2fa/disable',
+  requireAuth,
+  wrap(async (req, res) => {
+    if (!verifyPassword(String(req.body?.password || ''), req.user.salt, req.user.passwordHash)) {
+      throw new ApiError(401, 'Password is incorrect.');
+    }
+    store.updateUser(req.user.id, { totpSecret: null, totpPending: null });
+    res.json({ user: publicUser(store.findUserById(req.user.id)) });
+  })
+);
+
 // ── Generation ──────────────────────────────────────────────────────────────
 
 app.post(
   '/api/generate',
+  requireAuth,
   wrap(async (req, res) => {
     const { prompt, template, images = [], params = {} } = req.body || {};
 
@@ -171,6 +387,7 @@ app.post(
       params,
       images: files,
       cost: result.cost,
+      userId: req.user?.id || null,
     };
     store.addHistory(entry);
 
@@ -180,91 +397,102 @@ app.post(
 
 // ── Prompt library ──────────────────────────────────────────────────────────
 
-app.get('/api/prompts', (req, res) => {
-  res.json({ prompts: store.listPrompts() });
+app.get('/api/prompts', requireAuth, (req, res) => {
+  const all = store.listPrompts();
+  res.json({ prompts: all.filter((p) => !req.user || p.userId === req.user.id) });
 });
 
 app.post(
   '/api/prompts',
+  requireAuth,
   wrap(async (req, res) => {
     const { name, template, notes, variables } = req.body || {};
     if (!template || !String(template).trim()) throw new ApiError(400, 'Cannot save an empty prompt.');
-    const prompt = store.savePrompt({ name, template, notes, variables });
+    const prompt = store.savePrompt({ name, template, notes, variables, userId: req.user?.id || null });
     res.json({ prompt });
   })
 );
 
 app.put(
   '/api/prompts/:id',
+  requireAuth,
   wrap(async (req, res) => {
+    const existing = store.listPrompts().find((p) => p.id === req.params.id);
+    if (!existing || (req.user && existing.userId !== req.user.id)) throw new ApiError(404, 'Prompt not found.');
     const prompt = store.updatePrompt(req.params.id, req.body || {});
     if (!prompt) throw new ApiError(404, 'Prompt not found.');
     res.json({ prompt });
   })
 );
 
-app.delete('/api/prompts/:id', (req, res) => {
+app.delete('/api/prompts/:id', requireAuth, (req, res) => {
+  const existing = store.listPrompts().find((p) => p.id === req.params.id);
+  if (!existing || (req.user && existing.userId !== req.user.id)) throw new ApiError(404, 'Prompt not found.');
   store.deletePrompt(req.params.id);
   res.json({ ok: true });
 });
 
 // ── Variables ───────────────────────────────────────────────────────────────
 
-app.get('/api/variables', (req, res) => {
-  res.json({ variables: store.getVariables() });
+app.get('/api/variables', requireAuth, (req, res) => {
+  res.json({ variables: store.getVariables(req.user?.id) });
 });
 
-app.put('/api/variables', (req, res) => {
-  const variables = store.putVariables(req.body?.variables || {});
+app.put('/api/variables', requireAuth, (req, res) => {
+  const variables = store.putVariables(req.user?.id, req.body?.variables || {});
   res.json({ variables });
 });
 
 // ── Settings (output parameters) ────────────────────────────────────────────
 
-app.get('/api/settings', (req, res) => {
-  res.json({ settings: store.getSettings() });
+app.get('/api/settings', requireAuth, (req, res) => {
+  res.json({ settings: store.getSettings(req.user?.id) });
 });
 
-app.put('/api/settings', (req, res) => {
-  res.json({ settings: store.putSettings(req.body || {}) });
+app.put('/api/settings', requireAuth, (req, res) => {
+  res.json({ settings: store.putSettings(req.user?.id, req.body || {}) });
 });
 
 // ── History ─────────────────────────────────────────────────────────────────
 
 // Paginated so huge libraries never load at once. Newest first; the client
 // walks older pages with offset. (store.listHistory keeps the full list.)
-app.get('/api/history', (req, res) => {
+app.get('/api/history', requireAuth, (req, res) => {
   const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 100));
   const offset = Math.max(0, Number(req.query.offset) || 0);
-  const all = store.listHistory();
+  const all = store.listHistory().filter((h) => !req.user || h.userId === req.user.id);
   res.json({ history: all.slice(offset, offset + limit), total: all.length });
 });
 
-app.get('/api/history/:id', (req, res) => {
-  const entry = store.listHistory().find((h) => h.id === req.params.id);
+app.get('/api/history/:id', requireAuth, (req, res) => {
+  const entry = ownedHistoryEntry(req, req.params.id);
   if (!entry) throw new ApiError(404, 'History entry not found.');
   res.json({ entry });
 });
 
-app.put('/api/history/:id', (req, res) => {
+app.put('/api/history/:id', requireAuth, (req, res) => {
+  if (!ownedHistoryEntry(req, req.params.id)) throw new ApiError(404, 'History entry not found.');
   const entry = store.updateHistory(req.params.id, req.body || {});
   if (!entry) throw new ApiError(404, 'History entry not found.');
   res.json({ entry });
 });
 
-app.post('/api/history/:id/event', (req, res) => {
+app.post('/api/history/:id/event', requireAuth, (req, res) => {
+  if (!ownedHistoryEntry(req, req.params.id)) throw new ApiError(404, 'History entry not found.');
   const entry = store.recordEvent(req.params.id, String(req.body?.event || ''));
   if (!entry) throw new ApiError(404, 'History entry not found.');
   res.json({ entry });
 });
 
-app.post('/api/history/:id/vote', (req, res) => {
+app.post('/api/history/:id/vote', requireAuth, (req, res) => {
+  if (!ownedHistoryEntry(req, req.params.id)) throw new ApiError(404, 'History entry not found.');
   const entry = store.setVote(req.params.id, req.body?.vote ?? null);
   if (!entry) throw new ApiError(404, 'History entry not found.');
   res.json({ entry });
 });
 
-app.delete('/api/history/:id', (req, res) => {
+app.delete('/api/history/:id', requireAuth, (req, res) => {
+  if (!ownedHistoryEntry(req, req.params.id)) throw new ApiError(404, 'History entry not found.');
   store.deleteHistory(req.params.id);
   res.json({ ok: true });
 });
@@ -273,6 +501,7 @@ app.delete('/api/history/:id', (req, res) => {
 
 app.post(
   '/api/assistant',
+  requireAuth,
   wrap(async (req, res) => {
     const { system, messages } = req.body || {};
     const result = await designPrompt({ system, messages });
@@ -284,9 +513,10 @@ app.post(
 
 app.post(
   '/api/classify',
+  requireAuth,
   wrap(async (req, res) => {
     const { entryId, prompt, params, imageDataUrl } = req.body || {};
-    const entry = store.listHistory().find((h) => h.id === entryId);
+    const entry = ownedHistoryEntry(req, entryId);
     if (!entry) throw new ApiError(404, 'History entry not found.');
     const result = await classifyImage({
       prompt: String(prompt || entry.prompt || ''),
@@ -300,6 +530,49 @@ app.post(
 );
 
 // ── Admin panel (requires ADMIN_KEY in .env + X-Admin-Key header) ───────────
+
+// ── User management (admin) ──────────────────────────────────────────────────
+app.get('/api/admin/users', requireAdmin, (req, res) => {
+  res.json({ users: store.listUsers().map(publicUser) });
+});
+
+app.post(
+  '/api/admin/users',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const { username, password, role } = req.body || {};
+    const name = String(username || '').trim();
+    if (!/^[A-Za-z0-9_-]{3,32}$/.test(name)) {
+      throw new ApiError(400, 'Username must be 3-32 letters, numbers, hyphens or underscores.');
+    }
+    if (String(password || '').length < 8) throw new ApiError(400, 'Password must be at least 8 characters.');
+    if (store.findUserByUsername(name)) throw new ApiError(409, 'That username is taken.');
+    const { salt, hash } = hashPassword(password);
+    const user = store.addUser({
+      username: name,
+      passwordHash: hash,
+      salt,
+      role: role === 'admin' ? 'admin' : 'user',
+    });
+    res.json({ user: publicUser(user) });
+  })
+);
+
+/** Reset a user's password and end all of their sessions. */
+app.post(
+  '/api/admin/users/:id/password',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const user = store.findUserById(req.params.id);
+    if (!user) throw new ApiError(404, 'User not found.');
+    const password = String(req.body?.password || '');
+    if (password.length < 8) throw new ApiError(400, 'Password must be at least 8 characters.');
+    const { salt, hash } = hashPassword(password);
+    store.updateUser(user.id, { passwordHash: hash, salt });
+    store.deleteSessionsForUser(user.id);
+    res.json({ ok: true });
+  })
+);
 
 app.get('/api/admin/state', requireAdmin, (req, res) => {
   res.json({
@@ -361,8 +634,9 @@ app.post(
 
 // ── Reference images ────────────────────────────────────────────────────────
 
-app.get('/api/references', (req, res) => {
-  res.json({ references: store.listReferences() });
+app.get('/api/references', requireAuth, (req, res) => {
+  const all = store.listReferences();
+  res.json({ references: all.filter((r) => !req.user || r.userId === req.user.id) });
 });
 
 app.post(
@@ -373,7 +647,7 @@ app.post(
     let reference;
     try {
       // Record who uploaded it — attribution for a shared/hosted instance.
-      reference = store.addReference({ name, mime, data, ip: req.ip });
+      reference = store.addReference({ name, mime, data, ip: req.ip, userId: req.user?.id || null });
     } catch (e) {
       throw new ApiError(400, e.message || 'Could not save the reference image.');
     }
@@ -395,7 +669,12 @@ app.post(
 
 // Removing from the prompt is a SOFT delete: the prompt view hides the
 // reference but the file stays on the server (admin can restore or purge).
-app.delete('/api/references/:id', (req, res) => {
+app.delete('/api/references/:id', requireAuth, (req, res) => {
+  const all = store.listReferences(true);
+  const existing = all.find((r) => r.id === req.params.id);
+  if (!existing || (req.user && existing.userId !== req.user.id)) {
+    throw new ApiError(404, 'Reference not found.');
+  }
   const entry = store.markReferenceRemoved(req.params.id, true);
   if (!entry) throw new ApiError(404, 'Reference not found.');
   res.json({ reference: entry });
@@ -484,7 +763,10 @@ app.use((req, res) => {
 app.use((err, req, res, next) => {
   const status = err.status || 500;
   if (status >= 500) console.error(err);
-  res.status(status).json({ error: err.message || 'Unexpected server error.' });
+  res.status(status).json({
+    error: err.message || 'Unexpected server error.',
+    ...(err.code ? { code: err.code } : {}),
+  });
 });
 
 app.listen(PORT, () => {

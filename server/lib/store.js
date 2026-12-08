@@ -24,6 +24,8 @@ const FILES = {
   config: path.join(DATA_DIR, 'config.json'),
   iplog: path.join(DATA_DIR, 'iplog.json'),
   bans: path.join(DATA_DIR, 'bans.json'),
+  users: path.join(DATA_DIR, 'users.json'),
+  sessions: path.join(DATA_DIR, 'sessions.json'),
 };
 
 // Library retention: the newest N generations are kept, older ones are dropped
@@ -192,7 +194,7 @@ export const store = {
     return readJSON(FILES.prompts, []);
   },
 
-  savePrompt({ name, template, notes = '', variables }) {
+  savePrompt({ name, template, notes = '', variables, userId }) {
     const prompts = this.listPrompts();
     const entry = {
       id: crypto.randomUUID(),
@@ -202,6 +204,7 @@ export const store = {
       variables: normalizeVariableList(variables),
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
+      userId: userId || null,
     };
     prompts.unshift(entry);
     writeJSON(FILES.prompts, prompts);
@@ -226,40 +229,66 @@ export const store = {
   },
 
   // ── Prompt variables (typed definitions) ──────────────────────────────────
-  getVariables() {
+  // File shape: legacy array / {name: value} map (open mode), or
+  // { [userId]: [definitions] } once accounts exist.
+  getVariables(userId) {
     const raw = readJSON(FILES.variables, []);
     if (Array.isArray(raw)) {
       return raw.map(normalizeVariable).filter(Boolean);
     }
-    // Legacy format: { name: value } map → migrate to text variables.
     if (raw && typeof raw === 'object') {
-      return Object.entries(raw)
-        .map(([name, value]) => normalizeVariable({ name, type: 'text', value }))
-        .filter(Boolean);
+      const mine = raw[userId];
+      if (Array.isArray(mine)) return mine.map(normalizeVariable).filter(Boolean);
+      // Legacy { name: value } map (pre-accounts) → migrate to text variables.
+      const isUserMap = Object.values(raw).some((v) => Array.isArray(v));
+      if (!isUserMap) {
+        return Object.entries(raw)
+          .map(([name, value]) => normalizeVariable({ name, type: 'text', value }))
+          .filter(Boolean);
+      }
+      return [];
     }
     return [];
   },
 
-  putVariables(list) {
+  putVariables(userId, list) {
     const clean = normalizeVariableList(list);
-    writeJSON(FILES.variables, clean);
+    if (userId) {
+      const raw = readJSON(FILES.variables, []);
+      const map = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+      map[userId] = clean;
+      writeJSON(FILES.variables, map);
+    } else {
+      writeJSON(FILES.variables, clean);
+    }
     return clean;
   },
 
   // ── Settings (output parameters only — models live in .env) ──────────────
-  getSettings() {
-    const saved = readJSON(FILES.settings, {});
+  getSettings(userId) {
+    const saved = readJSON(FILES.settings, null);
+    let own = null;
+    if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
+      // Legacy single-tenant shape {params} only applies in open mode.
+      own = saved.params !== undefined ? (userId ? null : saved) : saved[userId] ?? null;
+    }
     return {
-      params: { ...DEFAULT_SETTINGS.params, ...(saved.params || {}) },
+      params: { ...DEFAULT_SETTINGS.params, ...((own && own.params) || {}) },
     };
   },
 
-  putSettings(patch) {
-    const next = {
-      params: { ...this.getSettings().params, ...(patch.params || {}) },
-    };
-    writeJSON(FILES.settings, next);
-    return next;
+  putSettings(userId, patch) {
+    const params = { ...this.getSettings(userId).params, ...(patch.params || {}) };
+    if (userId) {
+      const raw = readJSON(FILES.settings, null);
+      const map =
+        raw && typeof raw === 'object' && !Array.isArray(raw) && raw.params === undefined ? raw : {};
+      map[userId] = { params };
+      writeJSON(FILES.settings, map);
+    } else {
+      writeJSON(FILES.settings, { params });
+    }
+    return { params };
   },
 
   // ── Generation history ────────────────────────────────────────────────────
@@ -361,7 +390,7 @@ export const store = {
     return includeRemoved ? all : all.filter((r) => !r.removed);
   },
 
-  addReference({ name, mime, data, ip }) {
+  addReference({ name, mime, data, ip, userId }) {
     if (!/^image\/[a-z+.-]+$/i.test(String(mime || ''))) {
       throw new Error('Reference must be an image.');
     }
@@ -393,6 +422,8 @@ export const store = {
       description: '',
       /** IP that uploaded it — attribution for a shared/hosted instance */
       ip: String(ip || ''),
+      /** owning user (null in open mode / legacy until claimed) */
+      userId: userId || null,
       /** soft-removed from prompts but kept on disk until hard-deleted */
       removed: false,
       removedAt: null,
@@ -439,6 +470,141 @@ export const store = {
       manifest.filter((r) => r.id !== id)
     );
     return true;
+  },
+
+  // ── Users & sessions ───────────────────────────────────────────────────────
+  listUsers() {
+    return readJSON(FILES.users, []);
+  },
+
+  findUserByUsername(username) {
+    const u = String(username || '').toLowerCase();
+    return this.listUsers().find((x) => x.username.toLowerCase() === u) || null;
+  },
+
+  findUserById(id) {
+    return this.listUsers().find((x) => x.id === id) || null;
+  },
+
+  addUser({ username, passwordHash, salt, role, totpSecret = null }) {
+    const entry = {
+      id: crypto.randomUUID(),
+      username: String(username),
+      passwordHash,
+      salt,
+      role: role === 'admin' ? 'admin' : 'user',
+      totpSecret,
+      totpPending: null,
+      createdAt: new Date().toISOString(),
+      lastLoginAt: null,
+    };
+    const users = this.listUsers();
+    users.push(entry);
+    writeJSON(FILES.users, users);
+    return entry;
+  },
+
+  updateUser(id, patch) {
+    const users = this.listUsers();
+    const entry = users.find((x) => x.id === id);
+    if (!entry) return null;
+    for (const [k, v] of Object.entries(patch)) entry[k] = v;
+    writeJSON(FILES.users, users);
+    return entry;
+  },
+
+  /** Opaque 30-day session tokens, persisted so restarts keep people signed in. */
+  createSession(userId) {
+    const token = crypto.randomBytes(32).toString('hex');
+    const sessions = this.readSessions();
+    sessions[token] = {
+      userId,
+      createdAt: new Date().toISOString(),
+      expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
+    };
+    writeJSON(FILES.sessions, sessions);
+    return token;
+  },
+
+  readSessions() {
+    const raw = readJSON(FILES.sessions, {});
+    const now = Date.now();
+    let dirty = false;
+    for (const [token, s] of Object.entries(raw)) {
+      if (!s || typeof s.expiresAt !== 'number' || s.expiresAt <= now) {
+        delete raw[token];
+        dirty = true;
+      }
+    }
+    if (dirty) writeJSON(FILES.sessions, raw);
+    return raw;
+  },
+
+  getSession(token) {
+    const s = this.readSessions()[token || ''];
+    return s && s.expiresAt > Date.now() ? s : null;
+  },
+
+  deleteSession(token) {
+    const sessions = this.readSessions();
+    if (!sessions[token]) return false;
+    delete sessions[token];
+    writeJSON(FILES.sessions, sessions);
+    return true;
+  },
+
+  /** Keep only `token` (used after a password change). */
+  deleteSessionsExcept(token) {
+    const sessions = this.readSessions();
+    for (const k of Object.keys(sessions)) if (k !== token) delete sessions[k];
+    writeJSON(FILES.sessions, sessions);
+  },
+
+  deleteSessionsForUser(userId) {
+    const sessions = this.readSessions();
+    for (const [k, s] of Object.entries(sessions)) if (s.userId === userId) delete sessions[k];
+    writeJSON(FILES.sessions, sessions);
+  },
+
+  // ── Legacy claim: the first account owns everything created before accounts ─
+  claimLegacy(userId) {
+    const claimEntries = (file) => {
+      const list = readJSON(file, []);
+      if (!Array.isArray(list)) return 0;
+      let changed = 0;
+      const next = list.map((e) => {
+        if (e && typeof e === 'object' && !e.userId) {
+          changed += 1;
+          return { ...e, userId };
+        }
+        return e;
+      });
+      if (changed) writeJSON(file, next);
+      return changed;
+    };
+    const claimed = {
+      history: claimEntries(FILES.history),
+      prompts: claimEntries(FILES.prompts),
+      references: claimEntries(FILES.references),
+    };
+    // Variables: legacy array or {name: value} map → normalized list under the owner.
+    const vars = readJSON(FILES.variables, null);
+    if (vars !== null && typeof vars === 'object') {
+      if (Array.isArray(vars)) {
+        writeJSON(FILES.variables, { [userId]: normalizeVariableList(vars) });
+      } else if (!Object.values(vars).some((v) => Array.isArray(v))) {
+        const converted = Object.entries(vars)
+          .map(([name, value]) => normalizeVariable({ name, type: 'text', value }))
+          .filter(Boolean);
+        writeJSON(FILES.variables, { [userId]: converted });
+      }
+    }
+    // Settings: legacy {params} → under the owner.
+    const settings = readJSON(FILES.settings, null);
+    if (settings && typeof settings === 'object' && !Array.isArray(settings) && settings.params !== undefined) {
+      writeJSON(FILES.settings, { [userId]: settings });
+    }
+    return claimed;
   },
 
   // ── Config (managed categories) ───────────────────────────────────────────
