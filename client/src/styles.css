@@ -1496,6 +1496,12 @@ mark.var-highlight-unknown {
   overflow: hidden;
 }
 
+/* Minimizing hides the drawer but keeps it mounted, so the
+   conversation survives until you reopen it (or start a new chat). */
+.chat-drawer-hidden {
+  display: none;
+}
+
 .chat-drawer-head {
   display: flex;
   align-items: center;
@@ -1503,6 +1509,11 @@ mark.var-highlight-unknown {
   padding: 10px 14px;
   border-bottom: 1px solid var(--border);
   flex: none;
+}
+
+.chat-drawer-actions {
+  display: flex;
+  gap: 2px;
 }
 
 .chat-drawer-title {

@@ -49,6 +49,7 @@ export default function App() {
   const [backfill, setBackfill] = useState<{ done: number; total: number } | null>(null);
   const [recentTick, setRecentTick] = useState(0);
   const [designerOpen, setDesignerOpen] = useState(false);
+  const [designerKey, setDesignerKey] = useState(0);
   const [generating, setGenerating] = useState(false);
   const [toast, setToast] = useState<{ id: number; kind: 'info' | 'error'; text: string } | null>(null);
 
@@ -431,32 +432,46 @@ export default function App() {
         </nav>
       )}
 
-      <button
-        className="chat-fab"
-        onClick={() => setDesignerOpen((open) => !open)}
-        title={designerOpen ? 'Close prompt designer' : 'Open prompt designer'}
-        aria-label="Toggle prompt designer chat"
-        aria-expanded={designerOpen}
-      >
-        ✦
-      </button>
+      {!designerOpen && (
+        <button
+          className="chat-fab"
+          onClick={() => setDesignerOpen(true)}
+          title="Open prompt designer"
+          aria-label="Open prompt designer chat"
+        >
+          ✦
+        </button>
+      )}
 
-      {designerOpen && (
-        <div className="chat-drawer" role="dialog" aria-label="Prompt designer chat">
-          <div className="chat-drawer-head">
-            <span className="chat-drawer-title">✦ Prompt designer</span>
+      <div
+        className={`chat-drawer ${designerOpen ? '' : 'chat-drawer-hidden'}`}
+        role="dialog"
+        aria-label="Prompt designer chat"
+        aria-hidden={!designerOpen}
+      >
+        <div className="chat-drawer-head">
+          <span className="chat-drawer-title">✦ Prompt designer</span>
+          <span className="chat-drawer-actions">
+            <button
+              className="chat-drawer-close"
+              onClick={() => setDesignerKey((k) => k + 1)}
+              aria-label="Start a new chat"
+              title="New chat — clears this conversation"
+            >
+              ↺
+            </button>
             <button
               className="chat-drawer-close"
               onClick={() => setDesignerOpen(false)}
-              aria-label="Close chat"
-              title="Close"
+              aria-label="Minimize chat"
+              title="Minimize — your conversation is kept"
             >
               ✕
             </button>
-          </div>
-          <PromptDesigner template={template} onUsePrompt={applyDesignedPrompt} notify={notify} />
+          </span>
         </div>
-      )}
+        <PromptDesigner key={designerKey} template={template} onUsePrompt={applyDesignedPrompt} notify={notify} />
+      </div>
 
       {toast && <div className={`toast toast-${toast.kind}`}>{toast.text}</div>}
     </div>
