@@ -1,0 +1,377 @@
+import { useEffect, useMemo, useState } from 'react';
+import { formatWhen, paramSummary, shortModel } from '../lib/format';
+import { useMediaQuery } from './ui';
+import type { HistoryEntry } from '../types';
+
+interface Props {
+  history: HistoryEntry[];
+  taggingIds: string[];
+  onToggleSave: (entry: HistoryEntry) => void;
+  onUsePrompt: (entry: HistoryEntry) => void;
+  onUseAsReference: (entry: HistoryEntry) => void;
+  onDelete: (id: string) => void;
+}
+
+const UNCATEGORIZED = 'Uncategorized';
+
+function countBy<T>(items: T[], key: (item: T) => string): Map<string, number> {
+  const map = new Map<string, number>();
+  for (const item of items) {
+    const k = key(item);
+    if (!k) continue;
+    map.set(k, (map.get(k) ?? 0) + 1);
+  }
+  return map;
+}
+
+export default function ImagesLibrary({ history, taggingIds, onToggleSave, onUsePrompt, onUseAsReference, onDelete }: Props) {
+  const isMobile = useMediaQuery('(max-width: 959px)');
+  const [query, setQuery] = useState('');
+  const [category, setCategory] = useState<string | null>(null);
+  const [tags, setTags] = useState<string[]>([]);
+  const [resolution, setResolution] = useState('any');
+  const [aspect, setAspect] = useState('any');
+  const [format, setFormat] = useState('any');
+  const [savedOnly, setSavedOnly] = useState(false);
+  const [lightbox, setLightbox] = useState<HistoryEntry | null>(null);
+
+  const categories = useMemo(() => {
+    const counts = countBy(history, (h) => h.category || UNCATEGORIZED);
+    return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  }, [history]);
+
+  const tagCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const entry of history) {
+      for (const tag of entry.tags || []) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+    }
+    return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 40);
+  }, [history]);
+
+  const resolutions = useMemo(
+    () => [...new Set(history.map((h) => h.params?.resolution).filter((r) => r && r !== 'auto'))].sort() as string[],
+    [history]
+  );
+  const aspects = useMemo(
+    () => [...new Set(history.map((h) => h.params?.aspectRatio).filter((r) => r && r !== 'auto'))].sort() as string[],
+    [history]
+  );
+  const formats = useMemo(
+    () =>
+      [...new Set(history.map((h) => (h.params?.outputFormat && h.params.outputFormat !== 'auto' ? h.params.outputFormat : '')))]
+        .filter(Boolean)
+        .sort() as string[],
+    [history]
+  );
+
+  const filtersActive =
+    Boolean(query.trim()) || category !== null || tags.length > 0 || resolution !== 'any' || aspect !== 'any' || format !== 'any' || savedOnly;
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return history.filter((entry) => {
+      if (savedOnly && !entry.saved) return false;
+      if (category !== null && (entry.category || UNCATEGORIZED) !== category) return false;
+      if (tags.length && !tags.every((tag) => (entry.tags || []).includes(tag))) return false;
+      if (resolution !== 'any' && entry.params?.resolution !== resolution) return false;
+      if (aspect !== 'any' && entry.params?.aspectRatio !== aspect) return false;
+      if (format !== 'any' && entry.params?.outputFormat !== format) return false;
+      if (q) {
+        const haystack = `${entry.prompt} ${entry.description} ${(entry.tags || []).join(' ')}`.toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [history, query, category, tags, resolution, aspect, format, savedOnly]);
+
+  function clearFilters() {
+    setQuery('');
+    setCategory(null);
+    setTags([]);
+    setResolution('any');
+    setAspect('any');
+    setFormat('any');
+    setSavedOnly(false);
+  }
+
+  function toggleTag(tag: string) {
+    setTags((prev) => (prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]));
+  }
+
+  useEffect(() => {
+    if (!lightbox) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setLightbox(null);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [lightbox]);
+
+  useEffect(() => {
+    if (!lightbox) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, [lightbox]);
+
+  // Keep the lightbox in sync with store updates (saved flag, tagging results).
+  const lightboxEntry = lightbox ? history.find((h) => h.id === lightbox.id) ?? null : null;
+
+  const filterSections = (
+    <>
+      <div className="lib-section">
+        <h4 className="lib-heading">Categories</h4>
+        <button
+          className={`lib-cat ${category === null ? 'active' : ''}`}
+          onClick={() => setCategory(null)}
+        >
+          <span>All images</span>
+          <span className="lib-count">{history.length}</span>
+        </button>
+        {categories.map(([cat, count]) => (
+          <button
+            key={cat}
+            className={`lib-cat ${category === cat ? 'active' : ''}`}
+            onClick={() => setCategory(category === cat ? null : cat)}
+          >
+            <span>{cat}</span>
+            <span className="lib-count">{count}</span>
+          </button>
+        ))}
+      </div>
+
+      {tagCounts.length > 0 && (
+        <div className="lib-section">
+          <h4 className="lib-heading">Tags</h4>
+          <div className="lib-tags">
+            {tagCounts.map(([tag, count]) => (
+              <button
+                key={tag}
+                className={`chip ${tags.includes(tag) ? 'accent' : ''}`}
+                onClick={() => toggleTag(tag)}
+                title={`${count} image${count === 1 ? '' : 's'}`}
+              >
+                {tag} <span className="lib-count">{count}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="lib-section">
+        <h4 className="lib-heading">Filters</h4>
+        <div className="field">
+          <span className="field-label">Resolution</span>
+          <select value={resolution} onChange={(e) => setResolution(e.target.value)}>
+            <option value="any">Any</option>
+            {resolutions.map((r) => (
+              <option key={r} value={r}>
+                {r}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="field">
+          <span className="field-label">Aspect ratio</span>
+          <select value={aspect} onChange={(e) => setAspect(e.target.value)}>
+            <option value="any">Any</option>
+            {aspects.map((r) => (
+              <option key={r} value={r}>
+                {r}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="field">
+          <span className="field-label">Format</span>
+          <select value={format} onChange={(e) => setFormat(e.target.value)}>
+            <option value="any">Any</option>
+            {formats.map((f) => (
+              <option key={f} value={f}>
+                {f.toUpperCase()}
+              </option>
+            ))}
+          </select>
+        </div>
+        <label className="check">
+          <input type="checkbox" checked={savedOnly} onChange={(e) => setSavedOnly(e.target.checked)} />
+          ★ Saved only
+        </label>
+      </div>
+
+      {filtersActive && (
+        <button className="btn btn-small btn-ghost" onClick={clearFilters}>
+          Clear all filters
+        </button>
+      )}
+    </>
+  );
+
+  return (
+    <div className="library">
+      <aside className="lib-side">
+        <div className="field" style={{ marginBottom: 0 }}>
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search prompts, tags, descriptions…"
+          />
+        </div>
+
+        {isMobile ? (
+          <details className="lib-disclosure">
+            <summary>Categories, tags &amp; filters{filtersActive ? ' · active' : ''}</summary>
+            {filterSections}
+          </details>
+        ) : (
+          filterSections
+        )}
+      </aside>
+
+      <div className="lib-main">
+        <div className="gallery-head">
+          <h2>
+            Images{' '}
+            <span className="muted">
+              ({filtered.length === history.length ? history.length : `${filtered.length} of ${history.length}`})
+            </span>
+          </h2>
+        </div>
+
+        {filtered.length === 0 ? (
+          <p className="note">
+            {history.length === 0
+              ? 'Nothing generated yet — your images will collect here, tagged and searchable.'
+              : 'No images match these filters.'}
+          </p>
+        ) : (
+          <div className="gallery-grid">
+            {filtered.map((entry) => {
+              const first = entry.images[0];
+              if (!first) return null;
+              const badge = [
+                entry.params?.resolution && entry.params.resolution !== 'auto' ? entry.params.resolution : '',
+                typeof entry.cost === 'number' && entry.cost > 0 ? `$${entry.cost.toFixed(2)}` : '',
+              ]
+                .filter(Boolean)
+                .join(' · ');
+              return (
+                <div
+                  className="gallery-item"
+                  key={entry.id}
+                  onClick={() => setLightbox(entry)}
+                  title={entry.description || entry.prompt.slice(0, 200)}
+                >
+                  <img src={first.url} loading="lazy" alt="" />
+                  {entry.saved && <span className="gallery-star">★</span>}
+                  {taggingIds.includes(entry.id) && <span className="tagging-badge" title="Adding tags…">✦</span>}
+                  {badge && <span className="gallery-badge">{badge}</span>}
+                  <div className="gallery-actions">
+                    <a href={first.url} download={first.file} title="Download" onClick={(e) => e.stopPropagation()}>
+                      ⤓
+                    </a>
+                    <button
+                      title={entry.saved ? 'Remove from saved' : 'Save'}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onToggleSave(entry);
+                      }}
+                    >
+                      {entry.saved ? '★' : '☆'}
+                    </button>
+                    <button
+                      title="Use as reference image"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onUseAsReference(entry);
+                      }}
+                    >
+                      ▣
+                    </button>
+                    <button
+                      title="Delete"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onDelete(entry.id);
+                      }}
+                    >
+                      ✕
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {lightboxEntry && lightboxEntry.images[0] && (
+        <div className="lightbox" onClick={() => setLightbox(null)}>
+          <div className="lightbox-inner" onClick={(e) => e.stopPropagation()}>
+            <img src={lightboxEntry.images[0].url} alt="" />
+            {lightboxEntry.description && <p className="lightbox-description">{lightboxEntry.description}</p>}
+            {(lightboxEntry.template || lightboxEntry.prompt) && (
+              <pre className="lightbox-prompt">{lightboxEntry.template || lightboxEntry.prompt}</pre>
+            )}
+            {(lightboxEntry.tags?.length || lightboxEntry.category) && (
+              <div className="row">
+                {lightboxEntry.category && <span className="chip accent">{lightboxEntry.category}</span>}
+                {(lightboxEntry.tags || []).map((tag) => (
+                  <button
+                    key={tag}
+                    className="chip"
+                    title={`Filter by #${tag}`}
+                    onClick={() => {
+                      toggleTag(tag);
+                      setLightbox(null);
+                    }}
+                  >
+                    #{tag}
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="lightbox-meta">
+              <span>
+                {shortModel(lightboxEntry.model)}
+                {paramSummary(lightboxEntry.params) ? ` · ${paramSummary(lightboxEntry.params)}` : ''} ·{' '}
+                {formatWhen(lightboxEntry.createdAt)}
+              </span>
+              <div className="row">
+                <button className="btn btn-small" onClick={() => onToggleSave(lightboxEntry)}>
+                  {lightboxEntry.saved ? '★ Saved' : '☆ Save'}
+                </button>
+                <button
+                  className="btn btn-small"
+                  onClick={() => {
+                    onUsePrompt(lightboxEntry);
+                    setLightbox(null);
+                  }}
+                  title="Load this prompt into the editor"
+                >
+                  Use prompt
+                </button>
+                <a className="btn btn-small" href={lightboxEntry.images[0].url} download={lightboxEntry.images[0].file}>
+                  Download
+                </a>
+                <button
+                  className="btn btn-small"
+                  onClick={() => {
+                    onUseAsReference(lightboxEntry);
+                    setLightbox(null);
+                  }}
+                >
+                  Use as reference
+                </button>
+                <button className="btn btn-small btn-ghost" onClick={() => setLightbox(null)}>
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

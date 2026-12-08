@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 import { store, GENERATED_DIR } from './lib/store.js';
-import { ApiError, openRouterConfig, generateImages, designPrompt } from './lib/openrouter.js';
+import { ApiError, openRouterConfig, generateImages, designPrompt, classifyImage } from './lib/openrouter.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CLIENT_DIST = path.resolve(__dirname, '..', 'client', 'dist');
@@ -162,6 +162,24 @@ app.post(
     const { system, messages } = req.body || {};
     const result = await designPrompt({ system, messages });
     res.json(result);
+  })
+);
+
+// ── Auto-tagging: tags/description/category for a generation ────────────────
+
+app.post(
+  '/api/classify',
+  wrap(async (req, res) => {
+    const { entryId, prompt, params, imageDataUrl } = req.body || {};
+    const entry = store.listHistory().find((h) => h.id === entryId);
+    if (!entry) throw new ApiError(404, 'History entry not found.');
+    const result = await classifyImage({
+      prompt: String(prompt || entry.prompt || ''),
+      params: params || {},
+      imageDataUrl: typeof imageDataUrl === 'string' ? imageDataUrl : '',
+    });
+    const updated = store.updateHistory(entryId, result);
+    res.json({ entry: updated });
   })
 );
 

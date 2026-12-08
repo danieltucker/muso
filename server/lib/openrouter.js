@@ -28,7 +28,7 @@ async function post(path, body) {
   if (!apiKey) {
     throw new ApiError(
       400,
-      'OPENROUTER_API_KEY is not set. Copy .env.example to .env, add your key from https://openrouter.ai/keys, and restart the server.'
+      "Can't generate yet — OPENROUTER_API_KEY isn't set. Add it to the .env file in your muso folder, then restart the server."
     );
   }
 
@@ -122,4 +122,59 @@ export async function designPrompt({ system, messages }) {
   const resp = await post('/chat/completions', { model: assistantModel, messages: msgs });
   const text = resp.choices?.[0]?.message?.content || '';
   return { text: text.trim(), model: assistantModel };
+}
+
+const CLASSIFY_SYSTEM =
+  'You organize a personal library of AI-generated images. Respond with ONLY a JSON object — no markdown, no code fences — shaped exactly like: {"tags": ["tag1", "tag2"], "description": "One sentence describing the image.", "category": "Short category name"}. Provide 3-6 short lowercase tags, a one-sentence description of what the image shows, and one short category name (examples: wallpaper, illustration, photograph, icon, poster, concept art, logo, sprite).';
+
+function parseClassification(text) {
+  let t = String(text || '').trim();
+  const fence = t.match(/```(?:json)?\s*([\s\S]*?)```/);
+  if (fence) t = fence[1].trim();
+  const start = t.indexOf('{');
+  const end = t.lastIndexOf('}');
+  if (start === -1 || end === -1) return null;
+  let json;
+  try {
+    json = JSON.parse(t.slice(start, end + 1));
+  } catch {
+    return null;
+  }
+  if (!json || typeof json !== 'object') return null;
+  const tags = Array.isArray(json.tags)
+    ? json.tags.map((tag) => String(tag).toLowerCase().trim()).filter(Boolean).slice(0, 8)
+    : [];
+  const description = String(json.description ?? '').trim().slice(0, 400);
+  const category = String(json.category ?? '').trim().slice(0, 40);
+  if (!tags.length && !description) return null;
+  return { tags, description, category };
+}
+
+/** Ask the assistant model (with vision when available) to tag/describe/categorize a generation. */
+export async function classifyImage({ prompt, params = {}, imageDataUrl }) {
+  const { assistantModel } = openRouterConfig();
+  const settings = [params.aspectRatio, params.resolution, params.outputFormat]
+    .filter((v) => v && v !== 'auto')
+    .join(', ');
+  const text =
+    `The image was generated from this prompt: ${String(prompt).slice(0, 2000)}` +
+    (settings ? `\nSettings: ${settings}.` : '') +
+    (imageDataUrl
+      ? '\nThe generated image is attached — describe what it actually shows.'
+      : '\nNo image attachment is available — tag from the prompt.');
+
+  const content = [{ type: 'text', text }];
+  if (imageDataUrl) content.push({ type: 'image_url', image_url: { url: imageDataUrl } });
+
+  const resp = await post('/chat/completions', {
+    model: assistantModel,
+    messages: [
+      { role: 'system', content: CLASSIFY_SYSTEM },
+      { role: 'user', content },
+    ],
+  });
+
+  const parsed = parseClassification(resp.choices?.[0]?.message?.content || '');
+  if (!parsed) throw new ApiError(502, 'The model did not return valid tagging JSON.');
+  return parsed;
 }

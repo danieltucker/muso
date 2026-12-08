@@ -60,6 +60,10 @@ export interface HistoryEntry {
   images: HistoryFile[];
   cost: number | null;
   saved: boolean;
+  /** added automatically by the assistant model after generation */
+  tags: string[];
+  description: string;
+  category: string;
 }
 
 export interface SavedPrompt {

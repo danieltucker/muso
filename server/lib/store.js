@@ -5,7 +5,9 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-export const DATA_DIR = path.resolve(__dirname, '..', 'data');
+export const DATA_DIR = process.env.MUSO_DATA_DIR
+  ? path.resolve(process.env.MUSO_DATA_DIR)
+  : path.resolve(__dirname, '..', 'data');
 export const GENERATED_DIR = path.join(DATA_DIR, 'generated');
 
 const FILES = {
@@ -24,6 +26,18 @@ function toNumberOrNull(value) {
   if (value === null || value === undefined || value === '') return null;
   const num = Number(value);
   return Number.isFinite(num) ? num : null;
+}
+
+function normalizeHistoryEntry(entry) {
+  return {
+    ...entry,
+    saved: Boolean(entry.saved),
+    tags: Array.isArray(entry.tags)
+      ? entry.tags.map((t) => String(t).toLowerCase().trim()).filter(Boolean).slice(0, 12)
+      : [],
+    description: String(entry.description ?? ''),
+    category: String(entry.category ?? ''),
+  };
 }
 
 function normalizeVariable(item) {
@@ -167,12 +181,12 @@ export const store = {
 
   // ── Generation history ────────────────────────────────────────────────────
   listHistory() {
-    return readJSON(FILES.history, []).map((entry) => ({ ...entry, saved: Boolean(entry.saved) }));
+    return readJSON(FILES.history, []).map(normalizeHistoryEntry);
   },
 
   addHistory(entry) {
     const history = this.listHistory();
-    history.unshift({ ...entry, saved: Boolean(entry.saved) });
+    history.unshift(normalizeHistoryEntry(entry));
     const kept = history.slice(0, HISTORY_LIMIT);
     // Remove image files belonging to entries that fall off the end.
     for (const dropped of history.slice(HISTORY_LIMIT)) {
@@ -193,6 +207,11 @@ export const store = {
     const entry = history.find((h) => h.id === id);
     if (!entry) return null;
     if (patch.saved !== undefined) entry.saved = Boolean(patch.saved);
+    if (Array.isArray(patch.tags)) {
+      entry.tags = patch.tags.map((t) => String(t).toLowerCase().trim()).filter(Boolean).slice(0, 12);
+    }
+    if (patch.description !== undefined) entry.description = String(patch.description).slice(0, 500);
+    if (patch.category !== undefined) entry.category = String(patch.category).slice(0, 60);
     writeJSON(FILES.history, history);
     return entry;
   },

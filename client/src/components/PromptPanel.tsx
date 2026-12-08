@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
 import { buildResolution, extractVariables, rollRandoms, substitute } from '../template';
+import { loadRecents, timeAgo } from '../lib/recents';
+import type { RecentPrompt } from '../lib/recents';
 import HighlightEditor from './HighlightEditor';
+import ImagesPanel from './ImagesPanel';
 import PromptDesigner from './PromptDesigner';
 import VariablesSection, { TYPE_LABELS } from './VariablesSection';
 import type { Notify, SavedPrompt, SourceImage, Variables } from '../types';
@@ -12,10 +15,16 @@ interface Props {
   variables: Variables;
   onVariablesChange: (variables: Variables) => void;
   images: SourceImage[];
+  onImagesChange: (images: SourceImage[]) => void;
   missingVars: string[];
   lastRandom: Record<string, string>;
   assistantModel?: string;
   notify: Notify;
+  onGenerate: () => void;
+  generating: boolean;
+  canGenerate: boolean;
+  /** bumped by the app after each generation so the recent list refreshes */
+  recentTick: number;
 }
 
 export default function PromptPanel({
@@ -24,14 +33,21 @@ export default function PromptPanel({
   variables,
   onVariablesChange,
   images,
+  onImagesChange,
   missingVars,
   lastRandom,
   assistantModel,
   notify,
+  onGenerate,
+  generating,
+  canGenerate,
+  recentTick,
 }: Props) {
   const [prompts, setPrompts] = useState<SavedPrompt[]>([]);
   const [saveName, setSaveName] = useState('');
   const [showResolved, setShowResolved] = useState(false);
+  const [designerOpen, setDesignerOpen] = useState(false);
+  const [recents, setRecents] = useState<RecentPrompt[]>([]);
 
   useEffect(() => {
     api
@@ -39,6 +55,10 @@ export default function PromptPanel({
       .then(({ prompts }) => setPrompts(prompts))
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    setRecents(loadRecents());
+  }, [recentTick]);
 
   const varNames = extractVariables(template);
   const varNameSet = useMemo(() => new Set(variables.map((v) => v.name)), [variables]);
@@ -54,7 +74,7 @@ export default function PromptPanel({
 
   const unknownNames = varNames.filter((name) => !varNameSet.has(name) && !imgTokenSet.has(name));
 
-  // Stable random previews: re-roll only when a random variable's options/range actually change.
+  // Stable previews: re-roll randoms only when a random variable's options/range change.
   const randomKey = useMemo(
     () =>
       variables
@@ -85,7 +105,7 @@ export default function PromptPanel({
         variables: variables.map((v) => ({ ...v })),
       });
       setSaveName('');
-      notify('Prompt saved to your library (with its current variable values)');
+      notify('Prompt saved to your library');
       await refreshPrompts();
     } catch (e) {
       notify((e as Error).message, 'error');
@@ -127,57 +147,62 @@ export default function PromptPanel({
   return (
     <div>
       <section className="panel-section">
-        <h3 className="panel-title">Prompt</h3>
         <HighlightEditor
           value={template}
           onChange={onTemplateChange}
-          placeholder={'Describe the image you want…\n\nType {{ to insert variables or uploaded-image tokens.'}
+          placeholder={'Describe the image you want…'}
           varNames={varNameSet}
           imgNames={imgTokenSet}
           suggestions={suggestions}
         />
-        <p className="note" style={{ marginTop: 6 }}>
-          <span className="legend-swatch var" /> variables · <span className="legend-swatch img" /> uploaded images ·{' '}
-          type <code>{'{{'}</code> for autocomplete
-        </p>
-        {varNames.length > 0 && (
-          <div className="row" style={{ marginTop: 8 }}>
-            {varNames.map((name) => {
-              const cls = imgTokenSet.has(name)
-                ? 'info'
-                : varNameSet.has(name)
-                  ? missingVars.includes(name)
-                    ? 'danger'
-                    : 'accent'
-                  : 'danger';
-              return (
-                <span key={name} className={`chip ${cls}`}>
-                  {'{{'}
-                  {name}
-                  {'}}'}
-                </span>
-              );
-            })}
-          </div>
-        )}
+        <p className="hint">Type {'{{'} to insert a variable or an uploaded image.</p>
+
         {missingVars.length > 0 && (
-          <p className="note warn">Missing values for: {missingVars.join(', ')} — set them in Variables below.</p>
+          <p className="note warn">
+            {missingVars.join(', ')} {missingVars.length === 1 ? 'needs' : 'need'} a value — set
+            {missingVars.length === 1 ? ' it' : ' them'} in Variables below.
+          </p>
         )}
         {unknownNames.length > 0 && (
           <p className="note warn">
-            Unknown placeholders: {unknownNames.join(', ')} — add them as variables, or upload an image with that name.
+            No variable or image named {unknownNames.map((n) => `“${n}”`).join(', ')} — add
+            {unknownNames.length === 1 ? ' it' : ' them'} in Variables, or upload the image.
           </p>
         )}
+
+        <button
+          className="btn btn-primary generate-btn"
+          onClick={onGenerate}
+          disabled={generating || !canGenerate}
+          style={{ marginTop: 12 }}
+        >
+          {generating ? 'Generating…' : 'Generate'}
+        </button>
+
         <div className="row" style={{ marginTop: 10 }}>
           <label className="check">
             <input type="checkbox" checked={showResolved} onChange={(e) => setShowResolved(e.target.checked)} />
-            Show resolved prompt
+            Preview filled-in prompt
           </label>
         </div>
         {showResolved && template.trim() && <pre className="resolved">{resolvedPreview}</pre>}
       </section>
 
-      <PromptDesigner template={template} onUsePrompt={onTemplateChange} assistantModel={assistantModel} notify={notify} />
+      <section className="panel-section">
+        <button
+          className={`btn designer-toggle ${designerOpen ? 'active' : ''}`}
+          onClick={() => setDesignerOpen((open) => !open)}
+          aria-expanded={designerOpen}
+        >
+          <span>✦ Get help with this prompt</span>
+          <span className="designer-model">{assistantModel ? shortModelName(assistantModel) : ''}</span>
+        </button>
+        {designerOpen && (
+          <PromptDesigner template={template} onUsePrompt={onTemplateChange} assistantModel={assistantModel} notify={notify} />
+        )}
+      </section>
+
+      <ImagesPanel images={images} onImagesChange={onImagesChange} notify={notify} />
 
       <VariablesSection
         variables={variables}
@@ -189,7 +214,20 @@ export default function PromptPanel({
         notify={notify}
       />
 
-      <details className="panel-section" open>
+      <details className="panel-section">
+        <summary className="panel-title panel-summary">Recent prompts ({recents.length})</summary>
+        {recents.length === 0 && (
+          <p className="note">Prompts you generate are kept here on this device for quick reuse.</p>
+        )}
+        {recents.map((r, i) => (
+          <button className="recent-item" key={`${r.at}-${i}`} onClick={() => onTemplateChange(r.template)} title="Load into the editor">
+            <span className="recent-template">{r.template.replace(/\s+/g, ' ').slice(0, 90)}</span>
+            <span className="recent-time">{timeAgo(r.at)}</span>
+          </button>
+        ))}
+      </details>
+
+      <details className="panel-section">
         <summary className="panel-title panel-summary">Prompt library ({prompts.length})</summary>
         <div className="row" style={{ marginBottom: 10 }}>
           <input
@@ -228,4 +266,8 @@ export default function PromptPanel({
       </details>
     </div>
   );
+}
+
+function shortModelName(model: string): string {
+  return model.includes('/') ? model.split('/')[1] : model;
 }

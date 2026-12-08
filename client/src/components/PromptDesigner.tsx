@@ -85,9 +85,8 @@ export default function PromptDesigner({ template, onUsePrompt, assistantModel, 
       <div className="chat-log">
         {messages.length === 0 && (
           <p className="note">
-            Stuck? Ask for help — “make it more cinematic”, “turn this into a product shot”, or just describe the image
-            in loose terms and let the designer guide you. Suggested prompts arrive in a block you can apply with one
-            tap.
+            Describe the image in loose terms — “cozy cabin in the snow”, “product shot, moody” — and I’ll help shape
+            it into a strong prompt. Suggestions arrive in a block you can apply with one tap.
           </p>
         )}
         {messages.map((m, i) => (

@@ -44,6 +44,32 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 }
 
 /**
+ * Fetch an image URL and return a downscaled JPEG data URL — used to send a
+ * small preview of a generation to the tagging model without huge payloads.
+ */
+export async function shrinkToDataUrl(url: string, maxDim = 768): Promise<string> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('Could not fetch the image');
+  const blob = await res.blob();
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error || new Error('Could not read image'));
+    reader.readAsDataURL(blob);
+  });
+  const img = await loadImage(dataUrl);
+  if (blob.size < 400_000 && Math.max(img.width, img.height) <= maxDim) return dataUrl;
+  const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(img.width * scale));
+  canvas.height = Math.max(1, Math.round(img.height * scale));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas is unavailable in this browser');
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL('image/jpeg', 0.85);
+}
+
+/**
  * Read an uploaded file into a SourceImage. Large images (typical phone
  * photos) are downscaled in the browser so API requests stay manageable.
  */

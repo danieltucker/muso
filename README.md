@@ -10,31 +10,35 @@ Built to be used on your desktop **and your phone** from the same Wi-Fi network.
 - **One provider, configured in `.env`** — set `IMAGE_MODEL` and `ASSISTANT_MODEL`
   and the whole app follows. Browse image models at
   [openrouter.ai/models?output_modalities=image](https://openrouter.ai/models?output_modalities=image).
-- **Prompt designer** — an AI collaborates with you right in the prompt tab:
-  refine, expand or vary your prompt, and apply suggestions with one tap.
+- **Prompt designer** — an AI collaborates right in the prompt tab (collapsed
+  behind “Get help with this prompt”): refine, expand or vary your prompt, and
+  apply suggestions with one tap.
 - **Typed variables with autocomplete** — type `{{` in the editor to insert
   variables or uploaded-image tokens. Variables can be text, dropdowns,
   multi-selects, random picks, numbers (optionally randomized in a range) or
   built-ins like today's date or the current season. A suggestion search helps
-  you get started.
+  you get started. Your working prompt is kept in localStorage — refreshing
+  never loses it — and recently generated prompts are one tap away.
 - **Reference images in prompts** — every uploaded image gets a token
   (`NDS-412.jpg` → `{{NDS-412}}`, shown in cyan). Write things like “take the
   face from {{NDS-412}} and …” — at generation time the prompt gets a
   reference-image manifest so the model knows which file you mean.
-- **Source images** — add up to 14 reference images (click or drag & drop); large
-  phone photos are downscaled automatically. Any generated image can be re-used
-  as a reference with one click.
+- **Source images** — add up to 14 reference images (click or drag & drop)
+  right in the prompt tab; large phone photos are downscaled automatically. Any
+  generated image can be re-used as a reference with one click.
 - **Prompts with variables** — write a template once; missing values are flagged
-  before you spend credits. Saved prompts carry their own variable snapshot, so
-  loading a prompt restores the values it was saved with.
+  (gently, in amber) before you spend credits. Saved prompts carry their own
+  variable snapshot, so loading a prompt restores the values it was saved with.
 - **Prompt library** — save, load, update and delete prompt templates; stored
   locally as JSON.
 - **Output parameters** — aspect ratio, resolution (up to 8K), quality, format,
   background (incl. transparent), images-per-generation and seed. Only non-default
   values are sent, so any model tolerates them. Settings persist.
-- **Preview, gallery & history** — full-size preview, a Gallery tab with ★ save
-  for favorites and an All/Saved filter, lightbox, downloads with per-image cost,
-  and the last 200 generations.
+- **Images library** — every generation lands in the Images tab: a searchable
+  library with a sidebar of **categories and tags**, plus filters for resolution,
+  aspect ratio and format, and a ★ Saved filter. New generations are
+  **auto-tagged** by the assistant model (it looks at the image): tags, a
+  one-sentence description and a category, with per-image cost shown.
 - **Phone-friendly** — responsive layout with bottom navigation, installable as a
   PWA (Add to Home Screen).
 
@@ -142,10 +146,11 @@ muso/
 │       └── store.js       # JSON-file persistence
 └── client/           # Vite + React + TypeScript SPA
     └── src/
-        ├── App.tsx              # layout, tabs, generation flow
-        ├── components/          # PromptPanel (+ PromptDesigner chat),
-        │                        # ImagesPanel, OutputPanel, Stage
-        └── lib/image.ts         # upload handling + client-side downscaling
+        ├── App.tsx              # layout, tabs, generation + auto-tagging flow
+        ├── components/          # PromptPanel (+ PromptDesigner chat,
+        │                        # VariablesSection, ImagesPanel),
+        │                        # OutputPanel, ImagesLibrary, Stage
+        └── lib/                 # image handling, localStorage recents, formatting
 ```
 
 ## API notes

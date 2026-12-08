@@ -69,10 +69,10 @@ export default function ImagesPanel({ images, onImagesChange, notify }: Props) {
             addFiles(e.dataTransfer.files);
           }}
         >
-          {busy ? 'Processing…' : 'Add images — click or drag & drop'}
+          {busy ? 'Processing…' : 'Add reference images — click or drag & drop'}
           <div className="note" style={{ marginTop: 4 }}>
-            Photos, screenshots, logos… the model uses them for edits, style and subject reference. Large photos are
-            resized automatically.
+            Up to 14. Reference one in your prompt as <code>{'{{token}}'}</code> — large photos are resized
+            automatically.
           </div>
         </div>
         <input

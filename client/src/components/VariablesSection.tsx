@@ -240,8 +240,8 @@ export default function VariablesSection({
 
       {variables.length === 0 && !draft && (
         <p className="note">
-          Variables are reusable values substituted into any <code>{'{{variable}}'}</code> in your prompts — like a
-          season dropdown or a randomly chosen weather condition.
+          Variables are reusable values for any <code>{'{{variable}}'}</code> in your prompts — like a season
+          dropdown or a randomly chosen weather condition.
         </p>
       )}
 
@@ -249,7 +249,7 @@ export default function VariablesSection({
         <div className="var-item" key={def.name}>
           <div className="var-item-main">
             <div className="row" style={{ gap: 6 }}>
-              <span className={`chip ${missing.includes(def.name) ? 'danger' : 'accent'}`}>
+              <span className={`chip ${missing.includes(def.name) ? 'warn' : 'accent'}`}>
                 {'{{'}
                 {def.name}
                 {'}}'}
@@ -456,7 +456,7 @@ export default function VariablesSection({
               }}
               onFocus={() => setShowSuggestions(true)}
               onBlur={() => setTimeout(() => setShowSuggestions(false), 150)}
-              placeholder="Search suggested variables — today, season, style…"
+              placeholder="Search variables — e.g. season, style, today"
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && filteredSuggestions.length) {
                   const s = filteredSuggestions[0];

@@ -62,6 +62,9 @@ export const api = {
   setSaved: (id: string, saved: boolean) =>
     request<{ entry: HistoryEntry }>(`/api/history/${id}`, { method: 'PUT', body: JSON.stringify({ saved }) }),
 
+  classify: (body: { entryId: string; prompt: string; params: GenParams; imageDataUrl?: string }) =>
+    request<{ entry: HistoryEntry }>('/api/classify', { method: 'POST', body: JSON.stringify(body) }),
+
   deleteHistory: (id: string) => request<{ ok: boolean }>(`/api/history/${id}`, { method: 'DELETE' }),
 
   assist: (body: { system?: string; messages: AssistantMessage[] }) =>
