@@ -15,9 +15,10 @@ export const DEFAULT_IMAGE_MODEL = 'google/gemini-nano-banana-3';
 export const DEFAULT_ASSISTANT_MODEL = 'anthropic/claude-sonnet-4.5';
 
 export class ApiError extends Error {
-  constructor(status, message) {
+  constructor(status, message, code) {
     super(message);
     this.status = status;
+    if (code) this.code = code;
   }
 }
 
