@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { api } from '../api';
 import { MAX_REFERENCE_IMAGES, processImageFile } from '../lib/image';
 import type { Notify, SourceImage } from '../types';
 
@@ -35,7 +36,18 @@ export default function ImagesPanel({ images, onImagesChange, notify }: Props) {
       try {
         const processed = await processImageFile(file, taken);
         taken.push(processed.token);
-        accepted.push(processed);
+        try {
+          // Persist server-side so the {{token}} survives refreshes and restarts.
+          const { reference } = await api.uploadReference({
+            name: file.name,
+            mime: processed.mime,
+            data: processed.data,
+          });
+          accepted.push({ ...processed, id: reference.id, token: reference.token, url: reference.url, persisted: true });
+        } catch {
+          // server storage unavailable — keep it in memory for this session
+          accepted.push(processed);
+        }
       } catch {
         notify(`Could not read ${file.name}`, 'error');
       }
@@ -47,8 +59,9 @@ export default function ImagesPanel({ images, onImagesChange, notify }: Props) {
     setBusy(false);
   }
 
-  function removeImage(id: string) {
-    onImagesChange(images.filter((img) => img.id !== id));
+  function removeImage(img: SourceImage) {
+    onImagesChange(images.filter((i) => i.id !== img.id));
+    if (img.persisted) api.deleteReference(img.id).catch(() => {});
   }
 
   return (
@@ -94,7 +107,7 @@ export default function ImagesPanel({ images, onImagesChange, notify }: Props) {
                 <div className="thumb" key={img.id} title={`${img.name} — reference it as {{${img.token}}}`}>
                   <img src={img.url} alt={img.name} />
                   <span className="thumb-token">{`{{${img.token}}}`}</span>
-                  <button title="Remove" onClick={() => removeImage(img.id)}>
+                  <button title="Remove" onClick={() => removeImage(img)}>
                     ✕
                   </button>
                 </div>
@@ -104,7 +117,11 @@ export default function ImagesPanel({ images, onImagesChange, notify }: Props) {
               <button
                 className="btn btn-small btn-ghost btn-danger"
                 onClick={() => {
-                  if (window.confirm('Remove all reference images?')) onImagesChange([]);
+                  if (!window.confirm('Remove all reference images?')) return;
+                  for (const img of images) {
+                    if (img.persisted) api.deleteReference(img.id).catch(() => {});
+                  }
+                  onImagesChange([]);
                 }}
               >
                 Clear all

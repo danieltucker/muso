@@ -111,7 +111,7 @@ code {
 
 .brand {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
   min-width: 0;
 }
@@ -122,16 +122,25 @@ code {
   font-size: 20px;
 }
 
+.brand-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+  min-width: 0;
+}
+
 .brand-name {
   font-weight: 700;
   letter-spacing: 0.02em;
   font-size: 16px;
 }
 
-.brand-sub {
+.brand-tag {
   color: var(--faint);
-  font-size: 12px;
+  font-size: 10.5px;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .maintabs {
@@ -1120,12 +1129,29 @@ mark.var-highlight-unknown {
 .tagging-badge {
   position: absolute;
   top: 5px;
-  left: 7px;
+  left: 50%;
+  transform: translateX(-50%);
   color: var(--accent);
   font-size: 14px;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
   animation: pulse 1.2s ease-in-out infinite;
   pointer-events: none;
+  z-index: 2;
+}
+
+.nsfw-badge {
+  position: absolute;
+  bottom: 6px;
+  left: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--danger) 82%, black);
+  color: #fff;
+  pointer-events: none;
+  z-index: 3;
 }
 
 @keyframes pulse {
@@ -1401,10 +1427,6 @@ mark.var-highlight-unknown {
 
   .stage-wrap {
     padding: 12px 12px calc(80px + env(safe-area-inset-bottom));
-  }
-
-  .brand-sub {
-    display: none;
   }
 
   .bottomnav {

@@ -5,7 +5,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
-import { store, GENERATED_DIR } from './lib/store.js';
+import { store, GENERATED_DIR, REFERENCES_DIR } from './lib/store.js';
 import { ApiError, openRouterConfig, generateImages, designPrompt, classifyImage } from './lib/openrouter.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -183,10 +183,39 @@ app.post(
   })
 );
 
-// ── Static: generated images + built client ─────────────────────────────────
+// ── Reference images ────────────────────────────────────────────────────────
+
+app.get('/api/references', (req, res) => {
+  res.json({ references: store.listReferences() });
+});
+
+app.post(
+  '/api/references',
+  wrap(async (req, res) => {
+    const { name, mime, data } = req.body || {};
+    if (!data || typeof data !== 'string') throw new ApiError(400, 'No image data provided.');
+    let reference;
+    try {
+      reference = store.addReference({ name, mime, data });
+    } catch (e) {
+      throw new ApiError(400, e.message || 'Could not save the reference image.');
+    }
+    res.json({ reference });
+  })
+);
+
+app.delete('/api/references/:id', (req, res) => {
+  const ok = store.deleteReference(req.params.id);
+  if (!ok) throw new ApiError(404, 'Reference not found.');
+  res.json({ ok: true });
+});
+
+// ── Static: generated images, references + built client ─────────────────────
 
 fs.mkdirSync(GENERATED_DIR, { recursive: true });
+fs.mkdirSync(REFERENCES_DIR, { recursive: true });
 app.use('/generated', express.static(GENERATED_DIR, { maxAge: '7d', immutable: true }));
+app.use('/references', express.static(REFERENCES_DIR, { maxAge: '7d', immutable: true }));
 
 if (fs.existsSync(CLIENT_DIST)) {
   app.use(express.static(CLIENT_DIST));

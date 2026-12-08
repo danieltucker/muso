@@ -125,7 +125,7 @@ export async function designPrompt({ system, messages }) {
 }
 
 const CLASSIFY_SYSTEM =
-  'You organize a personal library of AI-generated images. Respond with ONLY a JSON object — no markdown, no code fences — shaped exactly like: {"tags": ["tag1", "tag2"], "description": "One sentence describing the image.", "category": "Short category name"}. Provide 3-6 short lowercase tags, a one-sentence description of what the image shows, and one short category name (examples: wallpaper, illustration, photograph, icon, poster, concept art, logo, sprite).';
+  'You organize a personal library of AI-generated images. Respond with ONLY a JSON object — no markdown, no code fences — shaped exactly like: {"tags": ["tag1", "tag2"], "description": "One sentence describing the image.", "category": "Short category name", "nsfw": false}. Provide 3-6 short lowercase tags, a one-sentence description of what the image shows, and one short category name (examples: wallpaper, illustration, photograph, icon, poster, concept art, logo, sprite). Set "nsfw" to true only if the image contains nudity, sexual content, or other adult material; otherwise false.';
 
 function parseClassification(text) {
   let t = String(text || '').trim();
@@ -147,7 +147,7 @@ function parseClassification(text) {
   const description = String(json.description ?? '').trim().slice(0, 400);
   const category = String(json.category ?? '').trim().slice(0, 40);
   if (!tags.length && !description) return null;
-  return { tags, description, category };
+  return { tags, description, category, nsfw: Boolean(json.nsfw) };
 }
 
 /** Ask the assistant model (with vision when available) to tag/describe/categorize a generation. */

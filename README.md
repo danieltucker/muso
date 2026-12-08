@@ -24,8 +24,11 @@ Built to be used on your desktop **and your phone** from the same Wi-Fi network.
   face from {{NDS-412}} and …” — at generation time the prompt gets a
   reference-image manifest so the model knows which file you mean.
 - **Source images** — add up to 14 reference images (click or drag & drop)
-  right in the prompt tab; large phone photos are downscaled automatically. Any
-  generated image can be re-used as a reference with one click.
+  right in the prompt tab; large phone photos are downscaled automatically.
+  Reference images are **stored on the server**, so their `{{tokens}}` keep
+  working across refreshes and restarts — old prompts that mention an image
+  still find it. Any generated image can be re-used as a reference with one
+  click.
 - **Prompts with variables** — write a template once; missing values are flagged
   (gently, in amber) before you spend credits. Saved prompts carry their own
   variable snapshot, so loading a prompt restores the values it was saved with.
@@ -38,7 +41,9 @@ Built to be used on your desktop **and your phone** from the same Wi-Fi network.
   library with a sidebar of **categories and tags**, plus filters for resolution,
   aspect ratio and format, and a ★ Saved filter. New generations are
   **auto-tagged** by the assistant model (it looks at the image): tags, a
-  one-sentence description and a category, with per-image cost shown.
+  one-sentence description and a category, with per-image cost shown. Older
+  images can be backfilled with “✦ Tag older images”, and anything the model
+  judges to be adult content gets an **NSFW flag**.
 - **Phone-friendly** — responsive layout with bottom navigation, installable as a
   PWA (Add to Home Screen).
 
@@ -128,6 +133,7 @@ multiple clients or styles.
 | Data                | Location                     |
 | ------------------- | ---------------------------- |
 | Generated images    | `server/data/generated/`     |
+| Reference images    | `server/data/references/`    |
 | Prompt library      | `server/data/prompts.json`   |
 | Variables           | `server/data/variables.json` |
 | Output settings     | `server/data/settings.json`  |

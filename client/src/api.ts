@@ -59,6 +59,19 @@ export const api = {
 
   listHistory: () => request<{ history: HistoryEntry[] }>('/api/history'),
 
+  listReferences: () =>
+    request<{ references: { id: string; token: string; name: string; mime: string; url: string }[] }>(
+      '/api/references'
+    ),
+
+  uploadReference: (body: { name: string; mime: string; data: string }) =>
+    request<{ reference: { id: string; token: string; name: string; mime: string; url: string } }>(
+      '/api/references',
+      { method: 'POST', body: JSON.stringify(body) }
+    ),
+
+  deleteReference: (id: string) => request<{ ok: boolean }>(`/api/references/${id}`, { method: 'DELETE' }),
+
   setSaved: (id: string, saved: boolean) =>
     request<{ entry: HistoryEntry }>(`/api/history/${id}`, { method: 'PUT', body: JSON.stringify({ saved }) }),
 

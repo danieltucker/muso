@@ -44,6 +44,27 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 }
 
 /**
+ * Ensure a SourceImage carries its base64 data — rehydrated references come
+ * from the server with data: '' and are fetched on demand (e.g. at generation).
+ */
+export async function ensureImageData(img: SourceImage): Promise<SourceImage> {
+  if (img.data) return img;
+  const res = await fetch(img.url);
+  if (!res.ok) throw new Error(`Could not fetch reference image ${img.name}`);
+  const blob = await res.blob();
+  const data = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result);
+      resolve(result.includes(',') ? result.split(',')[1] : result);
+    };
+    reader.onerror = () => reject(reader.error || new Error('Could not read image'));
+    reader.readAsDataURL(blob);
+  });
+  return { ...img, data };
+}
+
+/**
  * Fetch an image URL and return a downscaled JPEG data URL — used to send a
  * small preview of a generation to the tagging model without huge payloads.
  */

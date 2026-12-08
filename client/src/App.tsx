@@ -1,21 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
 import { applyImageMentions, buildResolution, rollRandoms, substitute } from './template';
-import { MAX_REFERENCE_IMAGES, processImageFile, shrinkToDataUrl } from './lib/image';
+import { MAX_REFERENCE_IMAGES, ensureImageData, processImageFile, shrinkToDataUrl } from './lib/image';
 import { loadDraft, pushRecent, saveDraft } from './lib/recents';
 import ImagesLibrary from './components/ImagesLibrary';
-import OutputPanel from './components/OutputPanel';
 import PromptPanel from './components/PromptPanel';
 import Stage from './components/Stage';
 import { useMediaQuery } from './components/ui';
 import type { GenParams, Health, HistoryEntry, SourceImage, Variables } from './types';
 
-type Tab = 'prompt' | 'images' | 'output';
+type Tab = 'prompt' | 'images';
 
 const TABS: { id: Tab; label: string; glyph: string }[] = [
   { id: 'prompt', label: 'Prompt', glyph: '✎' },
   { id: 'images', label: 'Images', glyph: '▣' },
-  { id: 'output', label: 'Output', glyph: '⚙' },
 ];
 
 export default function App() {
@@ -32,6 +30,7 @@ export default function App() {
   const [current, setCurrent] = useState<HistoryEntry | null>(null);
   const [lastRandom, setLastRandom] = useState<Record<string, string>>({});
   const [taggingIds, setTaggingIds] = useState<string[]>([]);
+  const [backfill, setBackfill] = useState<{ done: number; total: number } | null>(null);
   const [recentTick, setRecentTick] = useState(0);
   const [generating, setGenerating] = useState(false);
   const [toast, setToast] = useState<{ id: number; kind: 'info' | 'error'; text: string } | null>(null);
@@ -58,17 +57,30 @@ export default function App() {
   useEffect(() => {
     (async () => {
       try {
-        const [healthRes, settingsRes, variablesRes, historyRes] = await Promise.all([
+        const [healthRes, settingsRes, variablesRes, historyRes, referencesRes] = await Promise.all([
           api.health(),
           api.getSettings(),
           api.getVariables(),
           api.listHistory(),
+          api.listReferences(),
         ]);
         setHealth(healthRes);
         setParams(settingsRes.settings.params);
         setVariables(variablesRes.variables);
         setHistory(historyRes.history);
         if (historyRes.history.length) setCurrent(historyRes.history[0]);
+        // Rehydrate persisted reference images (metadata only — bytes are fetched on demand).
+        setImages(
+          referencesRes.references.map((r) => ({
+            id: r.id,
+            token: r.token,
+            name: r.name,
+            mime: r.mime,
+            data: '',
+            url: r.url,
+            persisted: true,
+          }))
+        );
         loadedRef.current = true;
       } catch (e) {
         notify((e as Error).message, 'error');
@@ -116,17 +128,38 @@ export default function App() {
     }
   }, []);
 
+  const untaggedCount = useMemo(
+    () => history.filter((h) => !h.tags?.length || !h.description).length,
+    [history]
+  );
+
+  /** Sequentially tag every library entry that is still missing tags/description. */
+  const backfillTags = useCallback(async () => {
+    if (backfill) return;
+    const targets = history.filter((h) => !h.tags?.length || !h.description);
+    if (!targets.length) return;
+    setBackfill({ done: 0, total: targets.length });
+    for (let i = 0; i < targets.length; i += 1) {
+      await classifyEntry(targets[i]);
+      setBackfill({ done: i + 1, total: targets.length });
+    }
+    setBackfill(null);
+    notify('Library tagging complete');
+  }, [history, backfill, classifyEntry, notify]);
+
   const generate = useCallback(async () => {
     if (!params || generating || !template.trim()) return;
     setGenerating(true);
     try {
+      // Rehydrated references carry no bytes yet — fetch them before sending.
+      const readyImages = await Promise.all(images.map((img) => ensureImageData(img).catch(() => img)));
       const picks = rollRandoms(variables);
       const { map } = buildResolution(variables, picks);
-      const prompt = applyImageMentions(substitute(template, map), images);
+      const prompt = applyImageMentions(substitute(template, map), readyImages);
       const { entry } = await api.generate({
         prompt,
         template,
-        images: images.map(({ mime, data }) => ({ mime, data })),
+        images: readyImages.filter((img) => img.data).map(({ mime, data }) => ({ mime, data })),
         params,
       });
       setCurrent(entry);
@@ -198,9 +231,23 @@ export default function App() {
         const blob = await res.blob();
         const file = new File([blob], first.file, { type: first.mime || blob.type });
         const processed = await processImageFile(file, images.map((i) => i.token));
-        setImages((prev) => [...prev, processed]);
+        let finalToken = processed.token;
+        try {
+          const { reference } = await api.uploadReference({
+            name: processed.name,
+            mime: processed.mime,
+            data: processed.data,
+          });
+          finalToken = reference.token;
+          setImages((prev) => [
+            ...prev,
+            { ...processed, id: reference.id, token: reference.token, url: reference.url, persisted: true },
+          ]);
+        } catch {
+          setImages((prev) => [...prev, processed]);
+        }
         setTab('prompt');
-        notify(`Added to reference images — reference it as {{${processed.token}}}`);
+        notify(`Added to reference images — reference it as {{${finalToken}}}`);
       } catch (e) {
         notify((e as Error).message, 'error');
       }
@@ -216,8 +263,10 @@ export default function App() {
       <header className="topbar">
         <div className="brand">
           <span className="brand-mark">夢</span>
-          <span className="brand-name">Musō</span>
-          {!isMobile && <span className="brand-sub">image studio</span>}
+          <span className="brand-text">
+            <span className="brand-name">Musō</span>
+            <span className="brand-tag">moo-SOH · “reverie, daydream” · 夢想</span>
+          </span>
         </div>
         {!isMobile && (
           <nav className="maintabs" aria-label="Main navigation">
@@ -263,13 +312,10 @@ export default function App() {
                     generating={generating}
                     canGenerate={Boolean(params) && Boolean(template.trim())}
                     recentTick={recentTick}
+                    params={params}
+                    onParamsChange={setParams}
+                    imageModel={health?.imageModel}
                   />
-                ) : (
-                  <p className="note">Loading…</p>
-                ))}
-              {tab === 'output' &&
-                (params ? (
-                  <OutputPanel params={params} onParamsChange={setParams} imageModel={health?.imageModel} />
                 ) : (
                   <p className="note">Loading…</p>
                 ))}
@@ -283,6 +329,9 @@ export default function App() {
               <ImagesLibrary
                 history={history}
                 taggingIds={taggingIds}
+                untaggedCount={untaggedCount}
+                backfill={backfill}
+                onBackfill={backfillTags}
                 onToggleSave={toggleSave}
                 onUsePrompt={usePrompt}
                 onUseAsReference={useAsReference}

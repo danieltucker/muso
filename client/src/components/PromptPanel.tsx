@@ -5,9 +5,10 @@ import { loadRecents, timeAgo } from '../lib/recents';
 import type { RecentPrompt } from '../lib/recents';
 import HighlightEditor from './HighlightEditor';
 import ImagesPanel from './ImagesPanel';
+import OutputPanel from './OutputPanel';
 import PromptDesigner from './PromptDesigner';
 import VariablesSection, { TYPE_LABELS } from './VariablesSection';
-import type { Notify, SavedPrompt, SourceImage, Variables } from '../types';
+import type { GenParams, Notify, SavedPrompt, SourceImage, Variables } from '../types';
 
 interface Props {
   template: string;
@@ -25,6 +26,9 @@ interface Props {
   canGenerate: boolean;
   /** bumped by the app after each generation so the recent list refreshes */
   recentTick: number;
+  params: GenParams;
+  onParamsChange: (params: GenParams) => void;
+  imageModel?: string;
 }
 
 export default function PromptPanel({
@@ -42,6 +46,9 @@ export default function PromptPanel({
   generating,
   canGenerate,
   recentTick,
+  params,
+  onParamsChange,
+  imageModel,
 }: Props) {
   const [prompts, setPrompts] = useState<SavedPrompt[]>([]);
   const [saveName, setSaveName] = useState('');
@@ -73,6 +80,17 @@ export default function PromptPanel({
   );
 
   const unknownNames = varNames.filter((name) => !varNameSet.has(name) && !imgTokenSet.has(name));
+
+  const outputDirty = Boolean(
+    params &&
+      (params.aspectRatio !== 'auto' ||
+        params.resolution !== 'auto' ||
+        params.quality !== 'auto' ||
+        params.outputFormat !== 'auto' ||
+        params.background !== 'auto' ||
+        params.n > 1 ||
+        String(params.seed ?? '').trim() !== '')
+  );
 
   // Stable previews: re-roll randoms only when a random variable's options/range change.
   const randomKey = useMemo(
@@ -213,6 +231,13 @@ export default function PromptPanel({
         lastRandom={lastRandom}
         notify={notify}
       />
+
+      <details className="panel-section" key={`output-${outputDirty}`} open={outputDirty}>
+        <summary className="panel-title panel-summary">
+          Output settings{outputDirty ? ' · customized' : ''}
+        </summary>
+        <OutputPanel params={params} onParamsChange={onParamsChange} imageModel={imageModel} />
+      </details>
 
       <details className="panel-section">
         <summary className="panel-title panel-summary">Recent prompts ({recents.length})</summary>

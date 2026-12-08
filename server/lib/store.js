@@ -9,12 +9,14 @@ export const DATA_DIR = process.env.MUSO_DATA_DIR
   ? path.resolve(process.env.MUSO_DATA_DIR)
   : path.resolve(__dirname, '..', 'data');
 export const GENERATED_DIR = path.join(DATA_DIR, 'generated');
+export const REFERENCES_DIR = path.join(DATA_DIR, 'references');
 
 const FILES = {
   prompts: path.join(DATA_DIR, 'prompts.json'),
   variables: path.join(DATA_DIR, 'variables.json'),
   settings: path.join(DATA_DIR, 'settings.json'),
   history: path.join(DATA_DIR, 'history.json'),
+  references: path.join(DATA_DIR, 'references.json'),
 };
 
 const HISTORY_LIMIT = 200;
@@ -37,6 +39,7 @@ function normalizeHistoryEntry(entry) {
       : [],
     description: String(entry.description ?? ''),
     category: String(entry.category ?? ''),
+    nsfw: Boolean(entry.nsfw),
   };
 }
 
@@ -88,6 +91,7 @@ export const DEFAULT_SETTINGS = {
 
 function ensureDirs() {
   fs.mkdirSync(GENERATED_DIR, { recursive: true });
+  fs.mkdirSync(REFERENCES_DIR, { recursive: true });
 }
 
 function readJSON(file, fallback) {
@@ -212,6 +216,7 @@ export const store = {
     }
     if (patch.description !== undefined) entry.description = String(patch.description).slice(0, 500);
     if (patch.category !== undefined) entry.category = String(patch.category).slice(0, 60);
+    if (patch.nsfw !== undefined) entry.nsfw = Boolean(patch.nsfw);
     writeJSON(FILES.history, history);
     return entry;
   },
@@ -229,6 +234,60 @@ export const store = {
       }
     }
     writeJSON(FILES.history, history.filter((h) => h.id !== id));
+  },
+
+  // ── Reference images (persisted so {{tokens}} survive across sessions) ────
+  listReferences() {
+    return readJSON(FILES.references, []);
+  },
+
+  addReference({ name, mime, data }) {
+    if (!/^image\/[a-z+.-]+$/i.test(String(mime || ''))) {
+      throw new Error('Reference must be an image.');
+    }
+    const manifest = this.listReferences();
+    const taken = new Set(manifest.map((r) => r.token));
+    const base =
+      String(name || '')
+        .replace(/\.[^.]+$/, '')
+        .replace(/[^A-Za-z0-9_-]+/g, '-')
+        .replace(/^-+|-+$/g, '') || 'image';
+    let token = base;
+    let i = 2;
+    while (taken.has(token)) token = `${base}-${i++}`;
+
+    const ext = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' }[mime] || 'png';
+    const file = `${token}-${crypto.randomUUID().slice(0, 8)}.${ext}`;
+    fs.writeFileSync(path.join(REFERENCES_DIR, file), Buffer.from(String(data), 'base64'));
+
+    const entry = {
+      id: crypto.randomUUID(),
+      token,
+      name: String(name || `${token}.${ext}`),
+      mime,
+      file,
+      url: `/references/${file}`,
+      createdAt: new Date().toISOString(),
+    };
+    manifest.push(entry);
+    writeJSON(FILES.references, manifest);
+    return entry;
+  },
+
+  deleteReference(id) {
+    const manifest = this.listReferences();
+    const entry = manifest.find((r) => r.id === id);
+    if (!entry) return false;
+    try {
+      fs.unlinkSync(path.join(REFERENCES_DIR, path.basename(entry.file)));
+    } catch {
+      // already gone — fine
+    }
+    writeJSON(
+      FILES.references,
+      manifest.filter((r) => r.id !== id)
+    );
+    return true;
   },
 };
 

@@ -4,10 +4,12 @@ export interface SourceImage {
   /** prompt-mention token derived from the file name, e.g. NDS-412 */
   token: string;
   mime: string;
-  /** base64-encoded image data (no data: prefix) */
+  /** base64-encoded image data (no data: prefix); '' until fetched when rehydrated from the server */
   data: string;
-  /** object/data URL for preview */
+  /** object/data URL for preview; server URL for persisted references */
   url: string;
+  /** true when the image is stored on the server (survives refreshes) */
+  persisted?: boolean;
 }
 
 export type VariableType = 'text' | 'select' | 'multi' | 'random' | 'number' | 'builtin';
@@ -64,6 +66,8 @@ export interface HistoryEntry {
   tags: string[];
   description: string;
   category: string;
+  /** flagged by the assistant model as adult content */
+  nsfw: boolean;
 }
 
 export interface SavedPrompt {

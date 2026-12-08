@@ -6,6 +6,10 @@ import type { HistoryEntry } from '../types';
 interface Props {
   history: HistoryEntry[];
   taggingIds: string[];
+  /** entries missing tags/description */
+  untaggedCount: number;
+  backfill: { done: number; total: number } | null;
+  onBackfill: () => void;
   onToggleSave: (entry: HistoryEntry) => void;
   onUsePrompt: (entry: HistoryEntry) => void;
   onUseAsReference: (entry: HistoryEntry) => void;
@@ -24,7 +28,17 @@ function countBy<T>(items: T[], key: (item: T) => string): Map<string, number> {
   return map;
 }
 
-export default function ImagesLibrary({ history, taggingIds, onToggleSave, onUsePrompt, onUseAsReference, onDelete }: Props) {
+export default function ImagesLibrary({
+  history,
+  taggingIds,
+  untaggedCount,
+  backfill,
+  onBackfill,
+  onToggleSave,
+  onUsePrompt,
+  onUseAsReference,
+  onDelete,
+}: Props) {
   const isMobile = useMediaQuery('(max-width: 959px)');
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<string | null>(null);
@@ -237,6 +251,11 @@ export default function ImagesLibrary({ history, taggingIds, onToggleSave, onUse
               ({filtered.length === history.length ? history.length : `${filtered.length} of ${history.length}`})
             </span>
           </h2>
+          {(untaggedCount > 0 || backfill) && (
+            <button className="btn btn-small" onClick={onBackfill} disabled={Boolean(backfill)} title="Ask the assistant model to tag older images">
+              {backfill ? `Tagging ${backfill.done} of ${backfill.total}…` : `✦ Tag ${untaggedCount} older image${untaggedCount === 1 ? '' : 's'}`}
+            </button>
+          )}
         </div>
 
         {filtered.length === 0 ? (
@@ -265,6 +284,7 @@ export default function ImagesLibrary({ history, taggingIds, onToggleSave, onUse
                 >
                   <img src={first.url} loading="lazy" alt="" />
                   {entry.saved && <span className="gallery-star">★</span>}
+                  {entry.nsfw && <span className="nsfw-badge" title="Flagged as adult content by the assistant model">⚠ NSFW</span>}
                   {taggingIds.includes(entry.id) && <span className="tagging-badge" title="Adding tags…">✦</span>}
                   {badge && <span className="gallery-badge">{badge}</span>}
                   <div className="gallery-actions">
@@ -310,6 +330,11 @@ export default function ImagesLibrary({ history, taggingIds, onToggleSave, onUse
         <div className="lightbox" onClick={() => setLightbox(null)}>
           <div className="lightbox-inner" onClick={(e) => e.stopPropagation()}>
             <img src={lightboxEntry.images[0].url} alt="" />
+            {lightboxEntry.nsfw && (
+              <p className="note" style={{ color: 'var(--danger)', margin: 0 }}>
+                ⚠ Flagged as adult content by the assistant model.
+              </p>
+            )}
             {lightboxEntry.description && <p className="lightbox-description">{lightboxEntry.description}</p>}
             {(lightboxEntry.template || lightboxEntry.prompt) && (
               <pre className="lightbox-prompt">{lightboxEntry.template || lightboxEntry.prompt}</pre>
