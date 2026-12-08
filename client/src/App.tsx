@@ -20,6 +20,12 @@ const TABS: { id: Tab; label: string; glyph: string }[] = [
   { id: 'admin', label: 'Admin', glyph: '⚙' },
 ];
 
+/** Read the active tab from the URL hash, so refreshes and shared links land in the right place. */
+function tabFromLocation(): Tab {
+  const h = window.location.hash.replace(/^#/, '');
+  return TABS.some((t) => t.id === h) ? (h as Tab) : 'prompt';
+}
+
 /** Optimistic like/dislike counter math, mirroring the server's setVote. */
 function applyVoteLocally(entry: HistoryEntry, vote: 'like' | 'dislike' | null): HistoryEntry {
   const prev = entry.vote ?? 0;
@@ -35,7 +41,26 @@ function applyVoteLocally(entry: HistoryEntry, vote: 'like' | 'dislike' | null):
 
 export default function App() {
   const isMobile = useMediaQuery('(max-width: 959px)');
-  const [tab, setTab] = useState<Tab>('prompt');
+  const [tab, setTab] = useState<Tab>(tabFromLocation);
+
+  // Keep the URL in sync with the active tab (clean URL on the default tab).
+  useEffect(() => {
+    const current = window.location.hash.replace(/^#/, '');
+    if (tab === current) return;
+    if (tab === 'prompt' && current === '') return;
+    window.history.replaceState(
+      null,
+      '',
+      tab === 'prompt' ? `${window.location.pathname}${window.location.search}` : `#${tab}`
+    );
+  }, [tab]);
+
+  // Follow manual hash edits and back/forward navigation.
+  useEffect(() => {
+    const onHash = () => setTab(tabFromLocation());
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
 
   const [health, setHealth] = useState<Health | null>(null);
   const [keyBannerDismissed, setKeyBannerDismissed] = useState(false);
