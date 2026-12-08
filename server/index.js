@@ -189,6 +189,18 @@ app.put('/api/history/:id', (req, res) => {
   res.json({ entry });
 });
 
+app.post('/api/history/:id/event', (req, res) => {
+  const entry = store.recordEvent(req.params.id, String(req.body?.event || ''));
+  if (!entry) throw new ApiError(404, 'History entry not found.');
+  res.json({ entry });
+});
+
+app.post('/api/history/:id/vote', (req, res) => {
+  const entry = store.setVote(req.params.id, req.body?.vote ?? null);
+  if (!entry) throw new ApiError(404, 'History entry not found.');
+  res.json({ entry });
+});
+
 app.delete('/api/history/:id', (req, res) => {
   store.deleteHistory(req.params.id);
   res.json({ ok: true });

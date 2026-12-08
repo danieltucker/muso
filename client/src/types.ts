@@ -73,7 +73,18 @@ export interface HistoryEntry {
   category: string;
   /** flagged by the assistant model as adult content */
   nsfw: boolean;
+  /** analytics counters (optional for entries predating tracking) */
+  views?: number;
+  downloads?: number;
+  clicks?: number;
+  likes?: number;
+  dislikes?: number;
+  /** the viewer's own vote: 1 like, -1 dislike, 0 none */
+  vote?: -1 | 0 | 1;
 }
+
+export type LibrarySort = 'newest' | 'oldest' | 'downloads' | 'rating' | 'views' | 'clicks';
+export type LibraryView = 'grid' | 'large' | 'details';
 
 export interface SavedPrompt {
   id: string;

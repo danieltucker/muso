@@ -1451,38 +1451,85 @@ mark.var-highlight-unknown {
   margin: 6px 0 0;
 }
 
-.designer-toggle {
-  width: 100%;
-  justify-content: space-between;
-  min-height: 42px;
+/* ── Prompt designer: floating round button + chat drawer ────────────────── */
+
+.chat-fab {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 35;
+  width: 54px;
+  height: 54px;
+  border-radius: 999px;
+  border: none;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: var(--shadow);
+  transition:
+    background 0.15s,
+    transform 0.06s;
 }
-.designer-toggle.active {
-  border-color: var(--accent);
-  color: var(--accent);
+.chat-fab:hover {
+  background: var(--accent-strong);
 }
-.designer-chevron {
-  color: var(--faint);
-  font-size: 12px;
+.chat-fab:active {
+  transform: translateY(1px);
 }
 
-/* The designer is a self-contained chat window: log on top, quick actions
-   and the reply field at the end of the conversation. */
-.designer-window {
+.chat-drawer {
+  position: fixed;
+  z-index: 40;
+  right: 16px;
+  top: 72px;
+  bottom: 16px;
+  width: min(400px, calc(100vw - 32px));
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin-top: 10px;
-  padding: 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
   background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  overflow: hidden;
 }
 
-.designer-window .chat-log {
+.chat-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  flex: none;
+}
+
+.chat-drawer-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.chat-drawer-close {
+  background: transparent;
+  border: none;
+  color: var(--faint);
+  font-size: 14px;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+}
+.chat-drawer-close:hover {
+  color: var(--text);
+  background: var(--panel-2);
+}
+
+.chat-drawer .chat-log {
+  flex: 1;
   margin: 0;
-  min-height: 120px;
-  max-height: 360px;
+  padding: 12px 14px;
   overflow-y: auto;
+  min-height: 0;
 }
 
 .designer-empty {
@@ -1492,16 +1539,188 @@ mark.var-highlight-unknown {
 .designer-quick {
   display: flex;
   gap: 6px;
+  padding: 8px 14px 0;
+  flex: none;
 }
 
 .designer-ask {
   display: flex;
   gap: 8px;
+  padding: 8px 14px 12px;
+  flex: none;
 }
 
 .designer-ask input {
   flex: 1;
   min-width: 0;
+}
+
+/* ── Library controls: sort, view modes, analytics summary ──────────────── */
+
+.lib-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.lib-summary {
+  font-size: 11.5px;
+  color: var(--faint);
+  white-space: nowrap;
+}
+
+.lib-sort {
+  width: auto;
+  min-height: 34px;
+  padding: 6px 10px;
+  font-size: 12.5px;
+}
+
+.view-toggle {
+  display: flex;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-small);
+  overflow: hidden;
+}
+
+.view-toggle button {
+  padding: 7px 11px;
+  min-height: 34px;
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.view-toggle button + button {
+  border-left: 1px solid var(--border-strong);
+}
+
+.view-toggle button:hover {
+  color: var(--text);
+  background: var(--panel-2);
+}
+
+.view-toggle button.active {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.gallery-grid.large {
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+}
+
+/* Details (column) view */
+.detail-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.detail-row {
+  display: flex;
+  gap: 12px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  background: var(--panel-2);
+  align-items: flex-start;
+}
+
+.detail-thumb {
+  width: 88px;
+  height: 88px;
+  object-fit: cover;
+  border-radius: var(--radius-small);
+  cursor: zoom-in;
+  flex: none;
+}
+
+.detail-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.detail-prompt {
+  font-size: 13px;
+  cursor: zoom-in;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.detail-desc {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.detail-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.detail-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 11px;
+  color: var(--faint);
+}
+
+.detail-actions {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 230px;
+}
+
+/* Like / dislike controls (stored as a numeric rating behind the scenes) */
+.vote-controls {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.vote-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 9px;
+  min-height: 34px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: 12px;
+  transition:
+    color 0.15s,
+    border-color 0.15s,
+    background 0.15s;
+}
+
+.vote-btn:hover {
+  background: var(--panel-3);
+  color: var(--text);
+}
+
+.vote-btn.active-like {
+  color: var(--ok);
+  border-color: color-mix(in srgb, var(--ok) 50%, var(--border-strong));
+  background: color-mix(in srgb, var(--ok) 12%, var(--panel-2));
+}
+
+.vote-btn.active-dislike {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 50%, var(--border-strong));
+  background: color-mix(in srgb, var(--danger) 12%, var(--panel-2));
 }
 
 .model-row {
@@ -1775,6 +1994,29 @@ mark.var-highlight-unknown {
 
   .stage-image {
     max-height: 56vh;
+  }
+
+  .chat-fab {
+    right: 16px;
+    bottom: calc(74px + env(safe-area-inset-bottom));
+  }
+
+  .chat-drawer {
+    left: 8px;
+    right: 8px;
+    top: 60px;
+    bottom: calc(70px + env(safe-area-inset-bottom));
+    width: auto;
+  }
+
+  .detail-row {
+    flex-wrap: wrap;
+  }
+
+  .detail-actions {
+    max-width: none;
+    width: 100%;
+    justify-content: flex-start;
   }
 
   /* Prevent iOS Safari from zooming the page when focusing small inputs. */

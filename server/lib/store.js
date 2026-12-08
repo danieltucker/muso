@@ -49,6 +49,10 @@ function toNumberOrNull(value) {
 
 function normalizeHistoryEntry(entry) {
   const params = entry.params && typeof entry.params === 'object' ? entry.params : {};
+  const count = (v) => {
+    const n = Number(v);
+    return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
+  };
   return {
     ...entry,
     saved: Boolean(entry.saved),
@@ -68,6 +72,12 @@ function normalizeHistoryEntry(entry) {
     description: String(entry.description ?? ''),
     category: String(entry.category ?? ''),
     nsfw: Boolean(entry.nsfw),
+    views: count(entry.views),
+    downloads: count(entry.downloads),
+    clicks: count(entry.clicks),
+    likes: count(entry.likes),
+    dislikes: count(entry.dislikes),
+    vote: entry.vote === 1 || entry.vote === -1 ? entry.vote : 0,
   };
 }
 
@@ -269,6 +279,35 @@ export const store = {
     if (patch.description !== undefined) entry.description = String(patch.description).slice(0, 500);
     if (patch.category !== undefined) entry.category = String(patch.category).slice(0, 60);
     if (patch.nsfw !== undefined) entry.nsfw = Boolean(patch.nsfw);
+    writeJSON(FILES.history, history);
+    return entry;
+  },
+
+  /** Increment an analytics counter (view / download / click). */
+  recordEvent(id, event) {
+    const history = this.listHistory();
+    const entry = history.find((h) => h.id === id);
+    if (!entry) return null;
+    if (event === 'view') entry.views += 1;
+    else if (event === 'download') entry.downloads += 1;
+    else if (event === 'click') entry.clicks += 1;
+    else return entry; // unknown event — no-op
+    writeJSON(FILES.history, history);
+    return entry;
+  },
+
+  /** Set the viewer's vote; keeps the like/dislike counters in sync. */
+  setVote(id, vote) {
+    const history = this.listHistory();
+    const entry = history.find((h) => h.id === id);
+    if (!entry) return null;
+    const prev = entry.vote === 1 || entry.vote === -1 ? entry.vote : 0;
+    const next = vote === 'like' ? 1 : vote === 'dislike' ? -1 : 0;
+    if (prev === 1) entry.likes = Math.max(0, entry.likes - 1);
+    if (prev === -1) entry.dislikes = Math.max(0, entry.dislikes - 1);
+    if (next === 1) entry.likes += 1;
+    if (next === -1) entry.dislikes += 1;
+    entry.vote = next;
     writeJSON(FILES.history, history);
     return entry;
   },

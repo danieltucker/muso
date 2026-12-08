@@ -106,6 +106,18 @@ export const api = {
   setSaved: (id: string, saved: boolean) =>
     request<{ entry: HistoryEntry }>(`/api/history/${id}`, { method: 'PUT', body: JSON.stringify({ saved }) }),
 
+  recordImageEvent: (id: string, event: 'view' | 'download' | 'click') =>
+    request<{ entry: HistoryEntry }>(`/api/history/${id}/event`, {
+      method: 'POST',
+      body: JSON.stringify({ event }),
+    }),
+
+  setVote: (id: string, vote: 'like' | 'dislike' | null) =>
+    request<{ entry: HistoryEntry }>(`/api/history/${id}/vote`, {
+      method: 'POST',
+      body: JSON.stringify({ vote }),
+    }),
+
   classify: (body: { entryId: string; prompt: string; params: GenParams; imageDataUrl?: string }) =>
     request<{ entry: HistoryEntry }>('/api/classify', { method: 'POST', body: JSON.stringify(body) }),
 

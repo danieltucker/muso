@@ -10,9 +10,10 @@ Built to be used on your desktop **and your phone** from the same Wi-Fi network.
 - **One provider, configured in `.env`** — set `IMAGE_MODEL` and `ASSISTANT_MODEL`
   and the whole app follows. Browse image models at
   [openrouter.ai/models?output_modalities=image](https://openrouter.ai/models?output_modalities=image).
-- **Prompt designer** — an AI collaborates right in the prompt tab (collapsed
-  behind “Get help with this prompt”): refine, expand or vary your prompt, and
-  apply suggestions with one tap.
+- **Prompt designer** — a floating round button (bottom right) opens a chat
+  window beside your work: refine, expand or vary your prompt and apply
+  suggestions with one tap. Every message automatically includes your current
+  prompt, so “make it more Ansel Adams” just works — no need to resend it.
 - **Typed variables with autocomplete** — type `{{` in the editor to insert
   variables (text, dropdowns, multi-selects, random picks, numbers, or built-ins
   like today's date), and `@` for uploaded images. A suggestion search helps
@@ -46,6 +47,11 @@ Built to be used on your desktop **and your phone** from the same Wi-Fi network.
   description and a category from the approved list, with per-image cost shown.
   Older images can be backfilled with “✦ Tag older images”, and anything the
   model judges to be adult content gets an **NSFW flag**.
+- **Sorting, views & analytics** — sort by newest, oldest, most downloaded, top
+  rated, most viewed or most opened; switch between a small grid, a large grid
+  and a details column with per-image stats. Views, downloads and opens are
+  tracked automatically, and 👍/👎 buttons rate images (stored as a numeric
+  rating behind the scenes). Sort and view preferences persist.
 - **Admin panel** — optional, gated by `ADMIN_KEY` in `.env`: manage persisted
   reference images (screen, re-screen, delete), edit the approved category list,
   and review an **IP log with one-click banning**. Every uploaded reference

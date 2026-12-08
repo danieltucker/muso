@@ -1,17 +1,19 @@
 import { useEffect, useMemo, useState } from 'react';
 import { deriveMeta, formatWhen, paramSummary, shortModel } from '../lib/format';
 import { useMediaQuery } from './ui';
-import type { HistoryEntry } from '../types';
+import type { HistoryEntry, LibrarySort, LibraryView } from '../types';
 
 interface Props {
   history: HistoryEntry[];
   taggingIds: string[];
-  /** entries missing tags/description */
+  /** entries missing tags/description, or filed under a retired category */
   untaggedCount: number;
   backfill: { done: number; total: number } | null;
   onBackfill: () => void;
   /** approved category list from server config */
   categories: string[];
+  onImageEvent: (id: string, event: 'view' | 'download' | 'click') => void;
+  onVote: (id: string, vote: 'like' | 'dislike' | null) => void;
   onToggleSave: (entry: HistoryEntry) => void;
   onUsePrompt: (entry: HistoryEntry) => void;
   onUseAsReference: (entry: HistoryEntry) => void;
@@ -20,6 +22,51 @@ interface Props {
 
 const UNCATEGORIZED = 'Uncategorized';
 
+const SORT_OPTIONS: { value: LibrarySort; label: string }[] = [
+  { value: 'newest', label: 'Newest first' },
+  { value: 'oldest', label: 'Oldest first' },
+  { value: 'downloads', label: 'Most downloaded' },
+  { value: 'rating', label: 'Top rated' },
+  { value: 'views', label: 'Most viewed' },
+  { value: 'clicks', label: 'Most opened' },
+];
+
+const VIEW_OPTIONS: { value: LibraryView; glyph: string; label: string }[] = [
+  { value: 'grid', glyph: '▦', label: 'Small grid' },
+  { value: 'large', glyph: '⊞', label: 'Large grid' },
+  { value: 'details', glyph: '☰', label: 'Details' },
+];
+
+function currentVote(entry: HistoryEntry): 'like' | 'dislike' | null {
+  return entry.vote === 1 ? 'like' : entry.vote === -1 ? 'dislike' : null;
+}
+
+function VoteControls({ entry, onVote }: { entry: HistoryEntry; onVote: Props['onVote'] }) {
+  const cur = currentVote(entry);
+  return (
+    <span className="vote-controls">
+      <button
+        type="button"
+        className={`vote-btn ${cur === 'like' ? 'active-like' : ''}`}
+        title={cur === 'like' ? 'Remove like' : 'Like'}
+        aria-pressed={cur === 'like'}
+        onClick={() => onVote(entry.id, cur === 'like' ? null : 'like')}
+      >
+        👍 {entry.likes ?? 0}
+      </button>
+      <button
+        type="button"
+        className={`vote-btn ${cur === 'dislike' ? 'active-dislike' : ''}`}
+        title={cur === 'dislike' ? 'Remove dislike' : 'Dislike'}
+        aria-pressed={cur === 'dislike'}
+        onClick={() => onVote(entry.id, cur === 'dislike' ? null : 'dislike')}
+      >
+        👎 {entry.dislikes ?? 0}
+      </button>
+    </span>
+  );
+}
+
 export default function ImagesLibrary({
   history,
   taggingIds,
@@ -27,6 +74,8 @@ export default function ImagesLibrary({
   backfill,
   onBackfill,
   categories,
+  onImageEvent,
+  onVote,
   onToggleSave,
   onUsePrompt,
   onUseAsReference,
@@ -40,7 +89,38 @@ export default function ImagesLibrary({
   const [aspect, setAspect] = useState('any');
   const [format, setFormat] = useState('any');
   const [savedOnly, setSavedOnly] = useState(false);
+  const [sort, setSort] = useState<LibrarySort>(() => {
+    try {
+      const saved = localStorage.getItem('muso.librarySort') as LibrarySort | null;
+      return saved && SORT_OPTIONS.some((o) => o.value === saved) ? saved : 'newest';
+    } catch {
+      return 'newest';
+    }
+  });
+  const [view, setView] = useState<LibraryView>(() => {
+    try {
+      const saved = localStorage.getItem('muso.libraryView') as LibraryView | null;
+      return saved && VIEW_OPTIONS.some((o) => o.value === saved) ? saved : 'grid';
+    } catch {
+      return 'grid';
+    }
+  });
   const [lightbox, setLightbox] = useState<HistoryEntry | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('muso.librarySort', sort);
+    } catch {
+      // non-fatal
+    }
+  }, [sort]);
+  useEffect(() => {
+    try {
+      localStorage.setItem('muso.libraryView', view);
+    } catch {
+      // non-fatal
+    }
+  }, [view]);
 
   // Derived metadata per entry (real dimensions + mime, falling back to params).
   const meta = useMemo(() => {
@@ -131,6 +211,39 @@ export default function ImagesLibrary({
 
   const filtered = useMemo(() => history.filter((entry) => matches(entry)), [history, meta, matches]);
 
+  const sorted = useMemo(() => {
+    const list = [...filtered];
+    const rating = (e: HistoryEntry) => (e.likes ?? 0) - (e.dislikes ?? 0);
+    const byNewest = (a: HistoryEntry, b: HistoryEntry) => b.createdAt.localeCompare(a.createdAt);
+    switch (sort) {
+      case 'oldest':
+        return list.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+      case 'downloads':
+        return list.sort((a, b) => (b.downloads ?? 0) - (a.downloads ?? 0) || byNewest(a, b));
+      case 'rating':
+        return list.sort((a, b) => rating(b) - rating(a) || byNewest(a, b));
+      case 'views':
+        return list.sort((a, b) => (b.views ?? 0) - (a.views ?? 0) || byNewest(a, b));
+      case 'clicks':
+        return list.sort((a, b) => (b.clicks ?? 0) - (a.clicks ?? 0) || byNewest(a, b));
+      case 'newest':
+      default:
+        return list.sort(byNewest);
+    }
+  }, [filtered, sort]);
+
+  const totals = useMemo(() => {
+    let views = 0;
+    let downloads = 0;
+    let likes = 0;
+    for (const e of history) {
+      views += e.views ?? 0;
+      downloads += e.downloads ?? 0;
+      likes += e.likes ?? 0;
+    }
+    return { views, downloads, likes };
+  }, [history]);
+
   const filtersActive =
     Boolean(q) ||
     category !== null ||
@@ -154,6 +267,17 @@ export default function ImagesLibrary({
     setTags((prev) => (prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]));
   }
 
+  /** Opening an image counts a click and a view. */
+  function openImage(entry: HistoryEntry) {
+    onImageEvent(entry.id, 'click');
+    setLightbox(entry);
+    onImageEvent(entry.id, 'view');
+  }
+
+  function trackDownload(entry: HistoryEntry) {
+    onImageEvent(entry.id, 'download');
+  }
+
   useEffect(() => {
     if (!lightbox) return;
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setLightbox(null);
@@ -170,7 +294,7 @@ export default function ImagesLibrary({
     };
   }, [lightbox]);
 
-  // Keep the lightbox in sync with store updates (saved flag, tagging results).
+  // Keep the lightbox in sync with store updates (votes, saves, tagging).
   const lightboxEntry = lightbox ? history.find((h) => h.id === lightbox.id) ?? null : null;
 
   const filterSections = (
@@ -263,6 +387,13 @@ export default function ImagesLibrary({
     </>
   );
 
+  const badgeFor = (entry: HistoryEntry) => {
+    const m = meta.get(entry.id);
+    return [m?.resolution || '', typeof entry.cost === 'number' && entry.cost > 0 ? `$${entry.cost.toFixed(2)}` : '']
+      .filter(Boolean)
+      .join(' · ');
+  };
+
   return (
     <div className="library">
       <aside className="lib-side">
@@ -290,43 +421,136 @@ export default function ImagesLibrary({
           <h2>
             Images{' '}
             <span className="muted">
-              ({filtered.length === history.length ? history.length : `${filtered.length} of ${history.length}`})
+              ({sorted.length === history.length ? history.length : `${sorted.length} of ${history.length}`})
             </span>
           </h2>
-          {(untaggedCount > 0 || backfill) && (
-            <button
-              className="btn btn-small"
-              onClick={onBackfill}
-              disabled={Boolean(backfill)}
-              title="Ask the assistant model to tag images missing metadata or filed under an old category"
+          <div className="lib-controls">
+            <span className="lib-summary" title="Library analytics">
+              {totals.views} views · {totals.downloads} downloads · {totals.likes} likes
+            </span>
+            <select
+              className="lib-sort"
+              value={sort}
+              onChange={(e) => setSort(e.target.value as LibrarySort)}
+              aria-label="Sort images"
+              title="Sort"
             >
-              {backfill
-                ? `Tagging ${backfill.done} of ${backfill.total}…`
-                : `✦ Tag ${untaggedCount} older image${untaggedCount === 1 ? '' : 's'}`}
-            </button>
-          )}
+              {SORT_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+            <div className="view-toggle" role="group" aria-label="View mode">
+              {VIEW_OPTIONS.map((o) => (
+                <button
+                  key={o.value}
+                  type="button"
+                  className={view === o.value ? 'active' : ''}
+                  onClick={() => setView(o.value)}
+                  title={o.label}
+                  aria-label={o.label}
+                  aria-pressed={view === o.value}
+                >
+                  {o.glyph}
+                </button>
+              ))}
+            </div>
+            {(untaggedCount > 0 || backfill) && (
+              <button
+                className="btn btn-small"
+                onClick={onBackfill}
+                disabled={Boolean(backfill)}
+                title="Ask the assistant model to tag images missing metadata or filed under an old category"
+              >
+                {backfill
+                  ? `Tagging ${backfill.done} of ${backfill.total}…`
+                  : `✦ Tag ${untaggedCount} older image${untaggedCount === 1 ? '' : 's'}`}
+              </button>
+            )}
+          </div>
         </div>
 
-        {filtered.length === 0 ? (
+        {sorted.length === 0 ? (
           <p className="note">
             {history.length === 0
               ? 'Nothing generated yet — your images will collect here, tagged and searchable.'
               : 'No images match these filters.'}
           </p>
-        ) : (
-          <div className="gallery-grid">
-            {filtered.map((entry) => {
+        ) : view === 'details' ? (
+          <div className="detail-list">
+            {sorted.map((entry) => {
               const first = entry.images[0];
               if (!first) return null;
-              const m = meta.get(entry.id);
-              const badge = [m?.resolution || '', typeof entry.cost === 'number' && entry.cost > 0 ? `$${entry.cost.toFixed(2)}` : '']
-                .filter(Boolean)
-                .join(' · ');
+              return (
+                <div className="detail-row" key={entry.id}>
+                  <img className="detail-thumb" src={first.url} alt="" loading="lazy" onClick={() => openImage(entry)} />
+                  <div className="detail-main">
+                    <div className="detail-prompt" onClick={() => openImage(entry)} title="Open image">
+                      {entry.prompt.replace(/\s+/g, ' ').slice(0, 160)}
+                    </div>
+                    {entry.description && <div className="detail-desc">{entry.description}</div>}
+                    <div className="detail-meta-row">
+                      {entry.category && <span className="chip accent">{entry.category}</span>}
+                      {(entry.tags || []).map((tag) => (
+                        <button key={tag} className="chip" onClick={() => toggleTag(tag)} title={`Filter by #${tag}`}>
+                          #{tag}
+                        </button>
+                      ))}
+                      {entry.saved && <span className="chip accent">★</span>}
+                      {entry.nsfw && <span className="chip danger">⚠ NSFW</span>}
+                    </div>
+                    <div className="detail-stats">
+                      <span>{shortModel(entry.model)}</span>
+                      {paramSummary(entry.params) && <span>{paramSummary(entry.params)}</span>}
+                      <span>{entry.views ?? 0} views</span>
+                      <span>{entry.downloads ?? 0} downloads</span>
+                      <span>{entry.clicks ?? 0} opens</span>
+                      {typeof entry.cost === 'number' && entry.cost > 0 && <span>${entry.cost.toFixed(2)}</span>}
+                      <span>{formatWhen(entry.createdAt)}</span>
+                    </div>
+                  </div>
+                  <div className="detail-actions">
+                    <VoteControls entry={entry} onVote={onVote} />
+                    <button
+                      className={`btn btn-small ${entry.saved ? 'btn-saved' : ''}`}
+                      onClick={() => onToggleSave(entry)}
+                      title={entry.saved ? 'Remove from saved' : 'Save'}
+                    >
+                      {entry.saved ? '★' : '☆'}
+                    </button>
+                    <a className="btn btn-small" href={first.url} download={first.file} onClick={() => trackDownload(entry)}>
+                      ⤓
+                    </a>
+                    <button className="btn btn-small" onClick={() => onUsePrompt(entry)} title="Load this prompt into the editor">
+                      ✎
+                    </button>
+                    <button
+                      className="btn btn-small"
+                      onClick={() => onUseAsReference(entry)}
+                      title="Use as reference image"
+                    >
+                      ▣
+                    </button>
+                    <button className="btn btn-small btn-ghost btn-danger" onClick={() => onDelete(entry.id)} title="Delete">
+                      ✕
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className={`gallery-grid ${view === 'large' ? 'large' : ''}`}>
+            {sorted.map((entry) => {
+              const first = entry.images[0];
+              if (!first) return null;
+              const badge = badgeFor(entry);
               return (
                 <div
                   className="gallery-item"
                   key={entry.id}
-                  onClick={() => setLightbox(entry)}
+                  onClick={() => openImage(entry)}
                   title={entry.description || entry.prompt.slice(0, 200)}
                 >
                   <img src={first.url} loading="lazy" alt="" />
@@ -343,7 +567,15 @@ export default function ImagesLibrary({
                   )}
                   {badge && <span className="gallery-badge">{badge}</span>}
                   <div className="gallery-actions">
-                    <a href={first.url} download={first.file} title="Download" onClick={(e) => e.stopPropagation()}>
+                    <a
+                      href={first.url}
+                      download={first.file}
+                      title="Download"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        trackDownload(entry);
+                      }}
+                    >
                       ⤓
                     </a>
                     <button
@@ -417,8 +649,11 @@ export default function ImagesLibrary({
                 {shortModel(lightboxEntry.model)}
                 {paramSummary(lightboxEntry.params) ? ` · ${paramSummary(lightboxEntry.params)}` : ''} ·{' '}
                 {formatWhen(lightboxEntry.createdAt)}
+                {(lightboxEntry.views ?? 0) > 0 && ` · ${lightboxEntry.views} views`}
+                {(lightboxEntry.downloads ?? 0) > 0 && ` · ${lightboxEntry.downloads} downloads`}
               </span>
               <div className="row">
+                <VoteControls entry={lightboxEntry} onVote={onVote} />
                 <button className="btn btn-small" onClick={() => onToggleSave(lightboxEntry)}>
                   {lightboxEntry.saved ? '★ Saved' : '☆ Save'}
                 </button>
@@ -432,7 +667,12 @@ export default function ImagesLibrary({
                 >
                   Use prompt
                 </button>
-                <a className="btn btn-small" href={lightboxEntry.images[0].url} download={lightboxEntry.images[0].file}>
+                <a
+                  className="btn btn-small"
+                  href={lightboxEntry.images[0].url}
+                  download={lightboxEntry.images[0].file}
+                  onClick={() => trackDownload(lightboxEntry)}
+                >
                   Download
                 </a>
                 <button

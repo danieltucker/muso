@@ -5,6 +5,7 @@ import { MAX_REFERENCE_IMAGES, ensureImageData, processImageFile, shrinkToDataUr
 import { loadDraft, pushRecent, saveDraft } from './lib/recents';
 import ImagesLibrary from './components/ImagesLibrary';
 import AdminPanel from './components/AdminPanel';
+import PromptDesigner from './components/PromptDesigner';
 import PromptPanel from './components/PromptPanel';
 import Stage from './components/Stage';
 import { useMediaQuery } from './components/ui';
@@ -17,6 +18,19 @@ const TABS: { id: Tab; label: string; glyph: string }[] = [
   { id: 'images', label: 'Images', glyph: '▣' },
   { id: 'admin', label: 'Admin', glyph: '⚙' },
 ];
+
+/** Optimistic like/dislike counter math, mirroring the server's setVote. */
+function applyVoteLocally(entry: HistoryEntry, vote: 'like' | 'dislike' | null): HistoryEntry {
+  const prev = entry.vote ?? 0;
+  const next = vote === 'like' ? 1 : vote === 'dislike' ? -1 : 0;
+  let likes = entry.likes ?? 0;
+  let dislikes = entry.dislikes ?? 0;
+  if (prev === 1) likes = Math.max(0, likes - 1);
+  if (prev === -1) dislikes = Math.max(0, dislikes - 1);
+  if (next === 1) likes += 1;
+  if (next === -1) dislikes += 1;
+  return { ...entry, likes, dislikes, vote: next };
+}
 
 export default function App() {
   const isMobile = useMediaQuery('(max-width: 959px)');
@@ -34,6 +48,7 @@ export default function App() {
   const [taggingIds, setTaggingIds] = useState<string[]>([]);
   const [backfill, setBackfill] = useState<{ done: number; total: number } | null>(null);
   const [recentTick, setRecentTick] = useState(0);
+  const [designerOpen, setDesignerOpen] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [toast, setToast] = useState<{ id: number; kind: 'info' | 'error'; text: string } | null>(null);
 
@@ -229,6 +244,42 @@ export default function App() {
     [notify]
   );
 
+  /** The designer lives in a floating window; applying its prompt keeps the window open for iteration. */
+  const applyDesignedPrompt = useCallback(
+    (prompt: string) => {
+      setTemplate(prompt);
+      notify('Prompt updated from the designer');
+    },
+    [notify]
+  );
+
+  /** Fire-and-forget analytics: views, downloads, clicks. */
+  const recordImageEvent = useCallback((id: string, event: 'view' | 'download' | 'click') => {
+    api
+      .recordImageEvent(id, event)
+      .then(({ entry }) => {
+        setHistory((h) => h.map((e) => (e.id === entry.id ? entry : e)));
+        setCurrent((c) => (c?.id === entry.id ? entry : c));
+      })
+      .catch(() => {});
+  }, []);
+
+  const voteImage = useCallback(
+    async (id: string, vote: 'like' | 'dislike' | null) => {
+      // Optimistic local update, then reconcile with the server response.
+      setHistory((h) => h.map((e) => (e.id === id ? applyVoteLocally(e, vote) : e)));
+      setCurrent((c) => (c?.id === id ? applyVoteLocally(c, vote) : c));
+      try {
+        const { entry } = await api.setVote(id, vote);
+        setHistory((h) => h.map((e) => (e.id === entry.id ? entry : e)));
+        setCurrent((c) => (c?.id === entry.id ? entry : c));
+      } catch (e) {
+        notify((e as Error).message, 'error');
+      }
+    },
+    [notify]
+  );
+
   const useAsReference = useCallback(
     async (entry: HistoryEntry) => {
       const first = entry.images[0];
@@ -345,6 +396,8 @@ export default function App() {
                 backfill={backfill}
                 onBackfill={backfillTags}
                 categories={health?.categories ?? []}
+                onImageEvent={recordImageEvent}
+                onVote={voteImage}
                 onToggleSave={toggleSave}
                 onUsePrompt={usePrompt}
                 onUseAsReference={useAsReference}
@@ -376,6 +429,33 @@ export default function App() {
             </button>
           ))}
         </nav>
+      )}
+
+      <button
+        className="chat-fab"
+        onClick={() => setDesignerOpen((open) => !open)}
+        title={designerOpen ? 'Close prompt designer' : 'Open prompt designer'}
+        aria-label="Toggle prompt designer chat"
+        aria-expanded={designerOpen}
+      >
+        ✦
+      </button>
+
+      {designerOpen && (
+        <div className="chat-drawer" role="dialog" aria-label="Prompt designer chat">
+          <div className="chat-drawer-head">
+            <span className="chat-drawer-title">✦ Prompt designer</span>
+            <button
+              className="chat-drawer-close"
+              onClick={() => setDesignerOpen(false)}
+              aria-label="Close chat"
+              title="Close"
+            >
+              ✕
+            </button>
+          </div>
+          <PromptDesigner template={template} onUsePrompt={applyDesignedPrompt} notify={notify} />
+        </div>
       )}
 
       {toast && <div className={`toast toast-${toast.kind}`}>{toast.text}</div>}

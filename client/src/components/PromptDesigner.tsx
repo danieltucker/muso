@@ -34,11 +34,16 @@ export default function PromptDesigner({ template, onUsePrompt, notify }: Props)
       'You are the prompt designer inside Muso, a local image-generation studio. Your job is to guide the user toward an excellent image prompt — ask about subject, composition, lighting, style, camera terms, materials and mood when things are vague, and propose concrete rewrites when asked.',
       'Images are generated with Nano Banana models through OpenRouter, which respond well to specific visual language.',
     ];
+    if (template.trim()) {
+      lines.push(
+        `The user's current prompt is attached below — treat it as the basis for whatever they ask (including bare "improve this" requests); they do not need to resend it:\n---\n${template}\n---`
+      );
+    }
     if (varNames.length || mentions.length) {
       const keep: string[] = [];
       if (varNames.length) keep.push(`variables: ${varNames.map((n) => `{{${n}}}`).join(', ')}`);
       if (mentions.length) keep.push(`image mentions: ${mentions.map((n) => `@${n}`).join(', ')}`);
-      lines.push(`The user's prompt template contains ${keep.join(' and ')}. Always keep these exactly as-is.`);
+      lines.push(`The prompt contains ${keep.join(' and ')}. Always keep these exactly as-is.`);
     }
     lines.push(
       'When you propose a concrete rewritten prompt, wrap the final prompt in a fenced code block labeled `prompt` so it can be applied with one tap. Keep explanations outside the block brief.'
@@ -68,7 +73,7 @@ export default function PromptDesigner({ template, onUsePrompt, notify }: Props)
   const hasPrompt = Boolean(template.trim());
 
   return (
-    <div className="designer-window">
+    <>
       <div className="chat-log" ref={logRef}>
         {messages.length === 0 && (
           <p className="note designer-empty">
@@ -154,6 +159,6 @@ export default function PromptDesigner({ template, onUsePrompt, notify }: Props)
           {busy ? '…' : 'Send'}
         </button>
       </div>
-    </div>
+    </>
   );
 }

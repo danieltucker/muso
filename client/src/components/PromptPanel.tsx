@@ -6,7 +6,6 @@ import type { RecentPrompt } from '../lib/recents';
 import HighlightEditor from './HighlightEditor';
 import ImagesPanel from './ImagesPanel';
 import OutputPanel from './OutputPanel';
-import PromptDesigner from './PromptDesigner';
 import VariablesSection, { TYPE_LABELS } from './VariablesSection';
 import type { GenParams, Notify, SavedPrompt, SourceImage, Variables } from '../types';
 
@@ -53,7 +52,6 @@ export default function PromptPanel({
   const [prompts, setPrompts] = useState<SavedPrompt[]>([]);
   const [saveName, setSaveName] = useState('');
   const [showResolved, setShowResolved] = useState(false);
-  const [designerOpen, setDesignerOpen] = useState(false);
   const [recents, setRecents] = useState<RecentPrompt[]>([]);
   const [varAddSignal, setVarAddSignal] = useState(0);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -287,20 +285,6 @@ export default function PromptPanel({
         {showResolved && template.trim() && <pre className="resolved">{resolvedPreview}</pre>}
       </section>
 
-      <section className="panel-section">
-        <button
-          className={`btn designer-toggle ${designerOpen ? 'active' : ''}`}
-          onClick={() => setDesignerOpen((open) => !open)}
-          aria-expanded={designerOpen}
-        >
-          <span>✦ Get help with this prompt</span>
-          <span className="designer-chevron" aria-hidden="true">
-            {designerOpen ? '▾' : '▸'}
-          </span>
-        </button>
-        {designerOpen && <PromptDesigner template={template} onUsePrompt={onTemplateChange} notify={notify} />}
-      </section>
-
       <ImagesPanel images={images} onImagesChange={onImagesChange} notify={notify} />
 
       <VariablesSection
@@ -314,7 +298,7 @@ export default function PromptPanel({
         addSignal={varAddSignal}
       />
 
-      <details className="panel-section" key={`output-${outputDirty}`} open={outputDirty}>
+      <details className="panel-section">
         <summary className="panel-title panel-summary">
           Output settings{outputDirty ? ' · customized' : ''}
         </summary>
