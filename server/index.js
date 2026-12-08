@@ -12,6 +12,12 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CLIENT_DIST = path.resolve(__dirname, '..', 'client', 'dist');
 const PORT = Number(process.env.PORT) || 5180;
 
+// Load the project-root .env no matter what cwd the process starts in
+// (npm workspaces run scripts from server/). A .env in the cwd still works
+// as a fallback; the root file takes precedence.
+dotenv.config({ path: path.resolve(__dirname, '..', '.env') });
+dotenv.config();
+
 const app = express();
 app.use(express.json({ limit: '64mb' }));
 
