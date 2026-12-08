@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { timeAgo } from '../lib/recents';
 import type { AdminState, Health, Notify } from '../types';
@@ -38,9 +38,16 @@ export default function AdminPanel({ health, notify }: Props) {
     [notify]
   );
 
+  // Try a stored key exactly once when the server reports admin is enabled.
+  // Never while typing — that would fire a request (and a failed attempt) per
+  // keystroke. Unlocking only happens via the button or Enter.
+  const triedRef = useRef(false);
   useEffect(() => {
-    if (key && health?.adminEnabled) void load(key);
-  }, [key, health?.adminEnabled, load]);
+    if (!health?.adminEnabled || triedRef.current) return;
+    triedRef.current = true;
+    if (key) void load(key);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [health?.adminEnabled]);
 
   function unlock() {
     const k = key.trim();

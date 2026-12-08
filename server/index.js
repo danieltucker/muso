@@ -48,6 +48,24 @@ app.use((req, res, next) => {
 // Small helper so async handlers funnel errors through the middleware.
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
+// ── Admin brute-force protection ─────────────────────────────────────────────
+// Failed admin-key attempts are counted per IP. After ADMIN_MAX_FAILS misses
+// the address is locked out for ADMIN_LOCK_MS; a correct key clears the count.
+// The lock is in-memory (a restart clears it), which is plenty for a LAN app.
+const adminAttempts = new Map(); // ip → { fails, lockedUntil }
+const ADMIN_MAX_FAILS = 8;
+const ADMIN_LOCK_MS = 15 * 60 * 1000;
+
+/** Timing-safe key check: SHA-256 both sides so neither length nor content
+ *  leaks through response timing. */
+function adminKeyMatches(provided) {
+  const expected = process.env.ADMIN_KEY || '';
+  if (typeof provided !== 'string' || !provided || !expected) return false;
+  const a = crypto.createHash('sha256').update(expected).digest();
+  const b = crypto.createHash('sha256').update(provided).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
 /** Gate for the admin panel. Enabled only when ADMIN_KEY is set in .env. */
 function requireAdmin(req, res, next) {
   const key = process.env.ADMIN_KEY;
@@ -56,9 +74,35 @@ function requireAdmin(req, res, next) {
       error: 'The admin panel is disabled. Set ADMIN_KEY in .env and restart the server to enable it.',
     });
   }
-  if (req.get('X-Admin-Key') !== key) {
+
+  // Keep the attempt map small.
+  const now = Date.now();
+  if (adminAttempts.size > 500) {
+    for (const [addr, rec] of adminAttempts) {
+      if (rec.lockedUntil < now && rec.fails === 0) adminAttempts.delete(addr);
+    }
+  }
+
+  const ip = req.ip || req.socket?.remoteAddress || 'unknown';
+  const record = adminAttempts.get(ip) || { fails: 0, lockedUntil: 0 };
+  if (record.lockedUntil > now) {
+    const mins = Math.max(1, Math.ceil((record.lockedUntil - now) / 60000));
+    return res.status(429).json({
+      error: `Too many failed admin-key attempts — this address is locked for about ${mins} minute${mins === 1 ? '' : 's'}.`,
+    });
+  }
+
+  if (!adminKeyMatches(req.get('X-Admin-Key'))) {
+    record.fails += 1;
+    if (record.fails >= ADMIN_MAX_FAILS) {
+      record.lockedUntil = now + ADMIN_LOCK_MS;
+      record.fails = 0;
+    }
+    adminAttempts.set(ip, record);
     return res.status(401).json({ error: 'Invalid admin key.' });
   }
+
+  adminAttempts.delete(ip);
   next();
 }
 
