@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { TRAIT_GROUPS } from '../lib/traits';
 
 export interface Suggestion {
   name: string;
@@ -61,7 +62,8 @@ type SlashItem =
   | { kind: 'back'; label: string }
   | { kind: 'value'; key: ParamKey; value: string; label: string }
   | { kind: 'var'; name: string; hint?: string }
-  | { kind: 'image'; name: string; hint?: string };
+  | { kind: 'image'; name: string; hint?: string }
+  | { kind: 'trait'; label: string; insert: string };
 
 interface AcState {
   kind: 'var' | 'image';
@@ -274,6 +276,19 @@ export default function HighlightEditor({
       }));
     if (paramItems.length) groups.push({ title: 'Output', items: paramItems });
 
+    // Predefined fragments (styles, light, camera, mood). A group title match
+    // shows the whole group; otherwise individual labels/inserts filter.
+    for (const group of TRAIT_GROUPS) {
+      const titleHit = group.title.toLowerCase().includes(q);
+      const items: SlashItem[] = group.traits
+        .filter(
+          (t) =>
+            titleHit || t.label.toLowerCase().includes(q) || t.insert.toLowerCase().includes(q)
+        )
+        .map((t) => ({ kind: 'trait' as const, label: t.label, insert: t.insert }));
+      if (items.length) groups.push({ title: group.title, items });
+    }
+
     return groups;
   }, [slash, suggestions, params, onNewVariable]);
 
@@ -330,6 +345,9 @@ export default function HighlightEditor({
         break;
       case 'image':
         applySlash(`@${item.name}`, true);
+        break;
+      case 'trait':
+        applySlash(item.insert, true);
         break;
     }
   }
@@ -452,6 +470,8 @@ export default function HighlightEditor({
                   label = item.label;
                   hint = PARAM_LABELS[item.key];
                 } else if (item.kind === 'back') {
+                  label = item.label;
+                } else if (item.kind === 'trait') {
                   label = item.label;
                 } else {
                   label = item.label;
