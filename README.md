@@ -52,6 +52,12 @@ Built to be used on your desktop **and your phone** from the same Wi-Fi network.
   and a details column with per-image stats. Views, downloads and opens are
   tracked automatically, and 👍/👎 buttons rate images (stored as a numeric
   rating behind the scenes). Sort and view preferences persist.
+- **Fast at scale** — the library loads 100 images at a time with a “Load older”
+  button instead of fetching everything, and every grid/list thumbnail is an
+  on-demand ≤512px JPEG served from `/api/thumb/…` (cached on the server), so
+  full-size bytes are only pulled for the lightbox, the stage view, downloads
+  and the zoom viewer. The library keeps the newest 200 generations by default;
+  raise `MUSO_HISTORY_LIMIT` to keep more.
 - **Admin panel** — optional, gated by `ADMIN_KEY` in `.env`: manage persisted
   reference images (screen, re-screen, delete), edit the approved category list,
   and review an **IP log with one-click banning**. Every uploaded reference
@@ -125,6 +131,7 @@ Or in **Dockhand**: create a stack from the Git repo `danieltucker/muso`, and se
 | `ASSISTANT_MODEL`     | no       | `anthropic/claude-sonnet-4.5`    | Prompt designer model            |
 | `ADMIN_KEY`           | no       | *(admin panel disabled)*         | Enables the Admin tab            |
 | `OPENROUTER_BASE_URL` | no       | `https://openrouter.ai/api/v1`   | OpenRouter endpoint              |
+| `MUSO_HISTORY_LIMIT`  | no       | `200`                            | How many generations to keep     |
 | `PORT`                | no       | `5180`                           | Listen port inside the container |
 
 **Storage** — everything persistent lives in `/app/server/data` (generated

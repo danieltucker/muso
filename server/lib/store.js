@@ -11,6 +11,9 @@ export const DATA_DIR = process.env.MUSO_DATA_DIR
   : path.resolve(__dirname, '..', 'data');
 export const GENERATED_DIR = path.join(DATA_DIR, 'generated');
 export const REFERENCES_DIR = path.join(DATA_DIR, 'references');
+// On-demand thumbnails (server/lib thumbs): small views never pull full-size bytes.
+export const GENERATED_THUMBS_DIR = path.join(DATA_DIR, 'thumbs', 'generated');
+export const REFERENCES_THUMBS_DIR = path.join(DATA_DIR, 'thumbs', 'references');
 
 const FILES = {
   prompts: path.join(DATA_DIR, 'prompts.json'),
@@ -23,8 +26,21 @@ const FILES = {
   bans: path.join(DATA_DIR, 'bans.json'),
 };
 
-const HISTORY_LIMIT = 200;
+// Library retention: the newest N generations are kept, older ones are dropped
+// (and their files deleted). Configurable so large libraries can opt in.
+const HISTORY_LIMIT = Math.max(1, Number(process.env.MUSO_HISTORY_LIMIT) || 200);
 const IPLOG_LIMIT = 500;
+
+/** Best-effort removal of a generated thumbnail (thumbs are named <base>.jpg). */
+function unlinkThumb(dir, file) {
+  try {
+    const base = path.basename(String(file || ''));
+    const ext = path.extname(base);
+    fs.unlinkSync(path.join(dir, `${base.slice(0, -ext.length) || base}.jpg`));
+  } catch {
+    // already gone — fine
+  }
+}
 
 export const DEFAULT_CATEGORIES = [
   'Nature',
@@ -153,6 +169,8 @@ export const DEFAULT_SETTINGS = {
 function ensureDirs() {
   fs.mkdirSync(GENERATED_DIR, { recursive: true });
   fs.mkdirSync(REFERENCES_DIR, { recursive: true });
+  fs.mkdirSync(GENERATED_THUMBS_DIR, { recursive: true });
+  fs.mkdirSync(REFERENCES_THUMBS_DIR, { recursive: true });
 }
 
 function readJSON(file, fallback) {
@@ -262,6 +280,7 @@ export const store = {
         } catch {
           // already gone — fine
         }
+        unlinkThumb(GENERATED_THUMBS_DIR, file.file);
       }
     }
     writeJSON(FILES.history, kept);
@@ -322,6 +341,7 @@ export const store = {
         } catch {
           // already gone — fine
         }
+        unlinkThumb(GENERATED_THUMBS_DIR, file.file);
       }
     }
     writeJSON(FILES.history, history.filter((h) => h.id !== id));
@@ -387,6 +407,7 @@ export const store = {
     } catch {
       // already gone — fine
     }
+    unlinkThumb(REFERENCES_THUMBS_DIR, entry.file);
     writeJSON(
       FILES.references,
       manifest.filter((r) => r.id !== id)

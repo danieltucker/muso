@@ -59,7 +59,11 @@ export const api = {
   putSettings: (patch: { params?: GenParams }) =>
     request<{ settings: Settings }>('/api/settings', { method: 'PUT', body: JSON.stringify(patch) }),
 
-  listHistory: () => request<{ history: HistoryEntry[] }>('/api/history'),
+  /** Paginated: the library loads the newest `limit` entries, then walks older pages. */
+  listHistory: (opts: { limit?: number; offset?: number } = {}) => {
+    const params = new URLSearchParams({ limit: String(opts.limit ?? 100), offset: String(opts.offset ?? 0) });
+    return request<{ history: HistoryEntry[]; total: number }>(`/api/history?${params}`);
+  },
 
   listReferences: () => request<{ references: ReferenceMeta[] }>('/api/references'),
 

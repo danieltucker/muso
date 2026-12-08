@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { shrinkToDataUrl } from '../lib/image';
+import { thumbUrl } from '../lib/thumb';
 import { extractMentions, extractVariables } from '../template';
 import type { AssistantMessage, Notify, SourceImage } from '../types';
 
@@ -103,7 +104,9 @@ export default function PromptDesigner({ template, images, onUsePrompt, notify }
       return;
     }
     try {
-      const dataUrl = await shrinkToDataUrl(img.url, 768);
+      // Persisted references attach from their 512px thumbnail — no full-size fetch.
+      const source = img.persisted ? thumbUrl(img.url, 'references') : img.url;
+      const dataUrl = await shrinkToDataUrl(source, 768);
       addAttachments([dataUrl]);
     } catch (e) {
       notify(`Could not attach “${img.name}” — ${(e as Error).message}`, 'error');
@@ -301,7 +304,7 @@ export default function PromptDesigner({ template, images, onUsePrompt, notify }
                       title={`Attach @${img.token} — ${img.name}`}
                       onClick={() => void attachReference(img)}
                     >
-                      <img src={img.url} alt="" />
+                      <img src={thumbUrl(img.url, 'references')} alt="" loading="lazy" decoding="async" />
                       <span>@{img.token}</span>
                     </button>
                   ))}

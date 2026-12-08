@@ -1,10 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import { deriveMeta, formatWhen, paramSummary, shortModel } from '../lib/format';
+import { thumbUrl } from '../lib/thumb';
 import { useMediaQuery } from './ui';
 import type { HistoryEntry, LibrarySort, LibraryView } from '../types';
 
 interface Props {
   history: HistoryEntry[];
+  /** total entries on the server — history arrives paginated (newest first) */
+  historyTotal: number;
+  hasMore: boolean;
+  loadingMore: boolean;
+  onLoadMore: () => void;
   taggingIds: string[];
   /** entries missing tags/description, or filed under a retired category */
   untaggedCount: number;
@@ -69,6 +75,10 @@ function VoteControls({ entry, onVote }: { entry: HistoryEntry; onVote: Props['o
 
 export default function ImagesLibrary({
   history,
+  historyTotal,
+  hasMore,
+  loadingMore,
+  onLoadMore,
   taggingIds,
   untaggedCount,
   backfill,
@@ -484,7 +494,14 @@ export default function ImagesLibrary({
               if (!first) return null;
               return (
                 <div className="detail-row" key={entry.id}>
-                  <img className="detail-thumb" src={first.url} alt="" loading="lazy" onClick={() => openImage(entry)} />
+                  <img
+                    className="detail-thumb"
+                    src={thumbUrl(first.url, 'generated')}
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                    onClick={() => openImage(entry)}
+                  />
                   <div className="detail-main">
                     <div className="detail-prompt" onClick={() => openImage(entry)} title="Open image">
                       {entry.prompt.replace(/\s+/g, ' ').slice(0, 160)}
@@ -553,7 +570,7 @@ export default function ImagesLibrary({
                   onClick={() => openImage(entry)}
                   title={entry.description || entry.prompt.slice(0, 200)}
                 >
-                  <img src={first.url} loading="lazy" alt="" />
+                  <img src={thumbUrl(first.url, 'generated')} loading="lazy" decoding="async" alt="" />
                   {entry.saved && <span className="gallery-star">★</span>}
                   {entry.nsfw && (
                     <span className="nsfw-badge" title="Flagged as adult content by the assistant model">
@@ -609,6 +626,16 @@ export default function ImagesLibrary({
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {hasMore && sorted.length > 0 && (
+          <div className="lib-loadmore">
+            <button className="btn" onClick={onLoadMore} disabled={loadingMore}>
+              {loadingMore
+                ? 'Loading…'
+                : `Load ${Math.max(0, historyTotal - history.length)} older image${historyTotal - history.length === 1 ? '' : 's'}`}
+            </button>
           </div>
         )}
       </div>

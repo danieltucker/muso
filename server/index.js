@@ -4,8 +4,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import sharp from 'sharp';
 
-import { store, GENERATED_DIR, REFERENCES_DIR } from './lib/store.js';
+import {
+  store,
+  GENERATED_DIR,
+  REFERENCES_DIR,
+  GENERATED_THUMBS_DIR,
+  REFERENCES_THUMBS_DIR,
+} from './lib/store.js';
 import {
   ApiError,
   openRouterConfig,
@@ -223,8 +230,13 @@ app.put('/api/settings', (req, res) => {
 
 // ── History ─────────────────────────────────────────────────────────────────
 
+// Paginated so huge libraries never load at once. Newest first; the client
+// walks older pages with offset. (store.listHistory keeps the full list.)
 app.get('/api/history', (req, res) => {
-  res.json({ history: store.listHistory() });
+  const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 100));
+  const offset = Math.max(0, Number(req.query.offset) || 0);
+  const all = store.listHistory();
+  res.json({ history: all.slice(offset, offset + limit), total: all.length });
 });
 
 app.put('/api/history/:id', (req, res) => {
@@ -364,6 +376,54 @@ app.delete('/api/references/:id', (req, res) => {
   if (!ok) throw new ApiError(404, 'Reference not found.');
   res.json({ ok: true });
 });
+
+// ── On-demand thumbnails ─────────────────────────────────────────────────────
+// Small views (grids, lists, menus) request these instead of full-size files.
+// The first request for an image generates and caches a ≤512px JPEG; later
+// requests are served from disk with immutable caching.
+
+const THUMB_MAX_DIM = 512;
+const THUMB_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif']);
+
+async function getThumbPath(srcDir, outDir, file) {
+  // basename strips any directory components; the extension allowlist rejects
+  // anything else — together they close off path traversal.
+  const base = path.basename(String(file || ''));
+  const ext = path.extname(base).toLowerCase();
+  if (!THUMB_EXT.has(ext)) throw new ApiError(400, 'Unsupported image type for thumbnails.');
+  const src = path.join(srcDir, base);
+  if (!fs.existsSync(src)) throw new ApiError(404, 'Image not found.');
+  const out = path.join(outDir, `${base.slice(0, -ext.length)}.jpg`);
+  if (!fs.existsSync(out)) {
+    const tmp = `${out}.${process.pid}.tmp`;
+    try {
+      await sharp(src, { failOn: 'none' })
+        .rotate()
+        .resize(THUMB_MAX_DIM, THUMB_MAX_DIM, { fit: 'inside', withoutEnlargement: true })
+        .jpeg({ quality: 80 })
+        .toFile(tmp);
+      fs.renameSync(tmp, out); // atomic publish
+    } catch {
+      try {
+        fs.unlinkSync(tmp);
+      } catch {
+        // nothing to clean
+      }
+      throw new ApiError(502, 'Could not build a thumbnail for this image.');
+    }
+  }
+  return out;
+}
+
+const thumbRoute = (srcDir, outDir) =>
+  wrap(async (req, res) => {
+    const out = await getThumbPath(srcDir, outDir, req.params.file);
+    res.set('Cache-Control', 'public, max-age=31536000, immutable');
+    res.sendFile(out);
+  });
+
+app.get('/api/thumb/generated/:file', thumbRoute(GENERATED_DIR, GENERATED_THUMBS_DIR));
+app.get('/api/thumb/references/:file', thumbRoute(REFERENCES_DIR, REFERENCES_THUMBS_DIR));
 
 // ── Static: generated images, references + built client ─────────────────────
 

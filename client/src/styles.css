@@ -1802,6 +1802,14 @@ mark.var-highlight-unknown {
   border-radius: var(--radius-small);
   background: var(--panel-2);
   align-items: flex-start;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 110px;
+}
+
+.lib-loadmore {
+  display: flex;
+  justify-content: center;
+  padding: 18px 0 6px;
 }
 
 .detail-thumb {
@@ -1996,6 +2004,9 @@ mark.var-highlight-unknown {
   aspect-ratio: 1;
   cursor: zoom-in;
   background: var(--panel-2);
+  /* Skip rendering work for off-screen cards so large libraries stay smooth. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 130px;
 }
 .gallery-item img {
   width: 100%;

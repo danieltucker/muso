@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { api } from '../api';
 import { MAX_REFERENCE_IMAGES, processImageFile } from '../lib/image';
+import { thumbUrl } from '../lib/thumb';
 import ImageViewer from './ImageViewer';
 import type { Notify, SourceImage } from '../types';
 
@@ -121,7 +122,7 @@ export default function ImagesPanel({ images, onImagesChange, notify }: Props) {
                   title={`${img.name} — click to zoom · reference it as @${img.token}`}
                   onClick={() => setZoomed(img)}
                 >
-                  <img src={img.url} alt={img.name} />
+                  <img src={thumbUrl(img.url, 'references')} alt={img.name} loading="lazy" decoding="async" />
                   {img.nsfw && <span className="nsfw-badge" title="Flagged as NSFW">⚠</span>}
                   <span className="thumb-token">{`@${img.token}`}</span>
                   <button

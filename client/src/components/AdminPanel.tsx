@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { timeAgo } from '../lib/recents';
+import { thumbUrl } from '../lib/thumb';
 import type { AdminState, Health, Notify } from '../types';
 
 interface Props {
@@ -135,7 +136,7 @@ export default function AdminPanel({ health, notify }: Props) {
         ) : (
           state.references.map((r) => (
             <div className="admin-ref" key={r.id}>
-              <img className="admin-ref-thumb" src={r.url} alt="" />
+              <img className="admin-ref-thumb" src={thumbUrl(r.url, 'references')} alt="" loading="lazy" decoding="async" />
               <div className="admin-ref-info">
                 <span className="admin-ref-token">{`@${r.token}`}</span>
                 <span className="admin-ref-name" title={r.name}>

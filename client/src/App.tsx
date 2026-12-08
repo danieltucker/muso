@@ -3,6 +3,7 @@ import { api } from './api';
 import { applyImageMentions, buildResolution, rollRandoms, substitute } from './template';
 import { MAX_REFERENCE_IMAGES, ensureImageData, processImageFile, shrinkToDataUrl } from './lib/image';
 import { loadDraft, pushRecent, saveDraft } from './lib/recents';
+import { thumbUrl } from './lib/thumb';
 import ImagesLibrary from './components/ImagesLibrary';
 import AdminPanel from './components/AdminPanel';
 import PromptDesigner from './components/PromptDesigner';
@@ -43,6 +44,8 @@ export default function App() {
   const [variables, setVariables] = useState<Variables>([]);
   const [images, setImages] = useState<SourceImage[]>([]);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
+  const [historyTotal, setHistoryTotal] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [current, setCurrent] = useState<HistoryEntry | null>(null);
   const [lastRandom, setLastRandom] = useState<Record<string, string>>({});
   const [taggingIds, setTaggingIds] = useState<string[]>([]);
@@ -86,6 +89,7 @@ export default function App() {
         setParams(settingsRes.settings.params);
         setVariables(variablesRes.variables);
         setHistory(historyRes.history);
+        setHistoryTotal(historyRes.total);
         if (historyRes.history.length) setCurrent(historyRes.history[0]);
         // Rehydrate persisted reference images (metadata only — bytes are fetched on demand).
         setImages(
@@ -131,7 +135,8 @@ export default function App() {
   const classifyEntry = useCallback(async (entry: HistoryEntry) => {
     setTaggingIds((ids) => [...ids, entry.id]);
     try {
-      const imageDataUrl = await shrinkToDataUrl(entry.images[0].url).catch(() => '');
+      // The 512px thumbnail is plenty for tagging and far cheaper than full size.
+      const imageDataUrl = await shrinkToDataUrl(thumbUrl(entry.images[0].url, 'generated')).catch(() => '');
       const { entry: updated } = await api.classify({
         entryId: entry.id,
         prompt: entry.prompt,
@@ -192,6 +197,7 @@ export default function App() {
       });
       setCurrent(entry);
       setHistory((h) => [entry, ...h]);
+      setHistoryTotal((t) => t + 1);
       setLastRandom(picks);
       pushRecent(template);
       setRecentTick((n) => n + 1);
@@ -228,6 +234,7 @@ export default function App() {
       try {
         await api.deleteHistory(id);
         setHistory((h) => h.filter((e) => e.id !== id));
+        setHistoryTotal((t) => Math.max(0, t - 1));
         setCurrent((c) => (c?.id === id ? null : c));
       } catch (e) {
         notify((e as Error).message, 'error');
@@ -244,6 +251,24 @@ export default function App() {
     },
     [notify]
   );
+
+  /** Fetch the next page of older history and append it (deduped, newest-first). */
+  const loadMoreHistory = useCallback(async () => {
+    if (loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const { history: page, total } = await api.listHistory({ offset: history.length });
+      setHistory((h) => {
+        const seen = new Set(h.map((e) => e.id));
+        return [...h, ...page.filter((e) => !seen.has(e.id))];
+      });
+      setHistoryTotal(total);
+    } catch (e) {
+      notify((e as Error).message, 'error');
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [history.length, loadingMore, notify]);
 
   /** The designer lives in a floating window; applying its prompt keeps the window open for iteration. */
   const applyDesignedPrompt = useCallback(
@@ -392,6 +417,10 @@ export default function App() {
             {tab === 'images' ? (
               <ImagesLibrary
                 history={history}
+                historyTotal={historyTotal}
+                hasMore={history.length < historyTotal}
+                loadingMore={loadingMore}
+                onLoadMore={loadMoreHistory}
                 taggingIds={taggingIds}
                 untaggedCount={untaggedCount}
                 backfill={backfill}

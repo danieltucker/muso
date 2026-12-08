@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { formatWhen, paramSummary, shortModel } from '../lib/format';
+import { thumbUrl } from '../lib/thumb';
 import type { HistoryEntry } from '../types';
 
 interface Props {
@@ -47,7 +48,7 @@ export default function Stage({
                   onClick={() => setActiveFile(i)}
                   title={`Image ${i + 1}`}
                 >
-                  <img src={file.url} alt="" />
+                  <img src={thumbUrl(file.url, 'generated')} alt="" decoding="async" />
                 </button>
               ))}
             </div>
