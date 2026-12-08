@@ -1,0 +1,63 @@
+import type { SourceImage } from '../types';
+
+const MAX_DIMENSION = 2048;
+const PASS_THROUGH_BYTES = 3_000_000;
+
+export const MAX_REFERENCE_IMAGES = 14;
+
+function splitDataUrl(dataUrl: string): { mime: string; data: string } {
+  const [header, data] = dataUrl.split(',');
+  const mime = header.match(/^data:([^;]+)/)?.[1] || 'image/png';
+  return { mime, data };
+}
+
+function readAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error || new Error('Could not read file'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Could not decode image'));
+    img.src = src;
+  });
+}
+
+/**
+ * Read an uploaded file into a SourceImage. Large images (typical phone
+ * photos) are downscaled in the browser so API requests stay manageable.
+ */
+export async function processImageFile(file: File): Promise<SourceImage> {
+  const dataUrl = await readAsDataUrl(file);
+  const { mime, data } = splitDataUrl(dataUrl);
+
+  if (file.size <= PASS_THROUGH_BYTES) {
+    return { id: crypto.randomUUID(), name: file.name, mime, data, url: dataUrl };
+  }
+
+  const img = await loadImage(dataUrl);
+  const scale = Math.min(1, MAX_DIMENSION / Math.max(img.width, img.height));
+  if (scale >= 1) {
+    return { id: crypto.randomUUID(), name: file.name, mime, data, url: dataUrl };
+  }
+
+  const width = Math.round(img.width * scale);
+  const height = Math.round(img.height * scale);
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas is unavailable in this browser');
+  ctx.drawImage(img, 0, 0, width, height);
+
+  const outMime = mime === 'image/png' ? 'image/png' : 'image/jpeg';
+  const outUrl = canvas.toDataURL(outMime, 0.92);
+  const out = splitDataUrl(outUrl);
+  return { id: crypto.randomUUID(), name: file.name, mime: out.mime, data: out.data, url: outUrl };
+}
