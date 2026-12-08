@@ -125,6 +125,9 @@ export const api = {
   classify: (body: { entryId: string; prompt: string; params: GenParams; imageDataUrl?: string }) =>
     request<{ entry: HistoryEntry }>('/api/classify', { method: 'POST', body: JSON.stringify(body) }),
 
+  /** Single entry — used when a shared link points outside the loaded page. */
+  getHistoryEntry: (id: string) => request<{ entry: HistoryEntry }>(`/api/history/${encodeURIComponent(id)}`),
+
   deleteHistory: (id: string) => request<{ ok: boolean }>(`/api/history/${id}`, { method: 'DELETE' }),
 
   assist: (body: { system?: string; messages: AssistantMessage[] }) =>

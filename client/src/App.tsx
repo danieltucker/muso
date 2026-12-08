@@ -4,6 +4,7 @@ import { applyImageMentions, buildResolution, rollRandoms, substitute } from './
 import { MAX_REFERENCE_IMAGES, ensureImageData, processImageFile, shrinkToDataUrl } from './lib/image';
 import { loadDraft, pushRecent, saveDraft } from './lib/recents';
 import { thumbUrl } from './lib/thumb';
+import { hashParams, hashTab } from './lib/urlstate';
 import ImagesLibrary from './components/ImagesLibrary';
 import AdminPanel from './components/AdminPanel';
 import PromptDesigner from './components/PromptDesigner';
@@ -22,7 +23,7 @@ const TABS: { id: Tab; label: string; glyph: string }[] = [
 
 /** Read the active tab from the URL hash, so refreshes and shared links land in the right place. */
 function tabFromLocation(): Tab {
-  const h = window.location.hash.replace(/^#/, '');
+  const h = hashTab();
   return TABS.some((t) => t.id === h) ? (h as Tab) : 'prompt';
 }
 
@@ -43,16 +44,18 @@ export default function App() {
   const isMobile = useMediaQuery('(max-width: 959px)');
   const [tab, setTab] = useState<Tab>(tabFromLocation);
 
-  // Keep the URL in sync with the active tab (clean URL on the default tab).
+  // Keep the URL in sync with the active tab. Library params (filters, sort,
+  // view, open image) ride along so switching tabs and coming back keeps them.
   useEffect(() => {
-    const current = window.location.hash.replace(/^#/, '');
-    if (tab === current) return;
-    if (tab === 'prompt' && current === '') return;
-    window.history.replaceState(
-      null,
-      '',
-      tab === 'prompt' ? `${window.location.pathname}${window.location.search}` : `#${tab}`
-    );
+    const currentTab = hashTab();
+    if (tab === currentTab) return;
+    const query = hashParams().toString();
+    const suffix = query ? `?${query}` : '';
+    const next =
+      tab === 'prompt' && !suffix
+        ? `${window.location.pathname}${window.location.search}`
+        : `#${tab}${suffix}`;
+    window.history.replaceState(null, '', next);
   }, [tab]);
 
   // Follow manual hash edits and back/forward navigation.
@@ -294,6 +297,16 @@ export default function App() {
       setLoadingMore(false);
     }
   }, [history.length, loadingMore, notify]);
+
+  // A shared link can point at an image older than the loaded page — fetch just it.
+  useEffect(() => {
+    const imgId = hashParams().get('img');
+    if (!imgId || history.some((h) => h.id === imgId)) return;
+    api
+      .getHistoryEntry(imgId)
+      .then(({ entry }) => setHistory((h) => (h.some((e) => e.id === entry.id) ? h : [...h, entry])))
+      .catch(() => {});
+  }, [history]);
 
   /** The designer lives in a floating window; applying its prompt keeps the window open for iteration. */
   const applyDesignedPrompt = useCallback(

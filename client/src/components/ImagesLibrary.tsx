@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { deriveMeta, formatWhen, paramSummary, shortModel } from '../lib/format';
 import { thumbUrl } from '../lib/thumb';
+import { hashParams, writeHash } from '../lib/urlstate';
 import { useMediaQuery } from './ui';
 import type { HistoryEntry, LibrarySort, LibraryView } from '../types';
 
@@ -92,14 +93,23 @@ export default function ImagesLibrary({
   onDelete,
 }: Props) {
   const isMobile = useMediaQuery('(max-width: 959px)');
-  const [query, setQuery] = useState('');
-  const [category, setCategory] = useState<string | null>(null);
-  const [tags, setTags] = useState<string[]>([]);
-  const [resolution, setResolution] = useState('any');
-  const [aspect, setAspect] = useState('any');
-  const [format, setFormat] = useState('any');
-  const [savedOnly, setSavedOnly] = useState(false);
+  // Initial view state comes from the URL hash so refreshes and shared links
+  // reproduce it; sort/view fall back to this device's saved preference.
+  const [initParams] = useState(() => hashParams());
+  // A shared link's ?img= stays "intended" until the image resolves into the
+  // list (it may live on a later page and arrive via a separate fetch), so the
+  // URL-sync effect below keeps the param instead of wiping it on mount.
+  const [imgIntent, setImgIntent] = useState<string | null>(initParams.get('img'));
+  const [query, setQuery] = useState(initParams.get('q') ?? '');
+  const [category, setCategory] = useState<string | null>(initParams.get('cat'));
+  const [tags, setTags] = useState<string[]>(initParams.getAll('tag'));
+  const [resolution, setResolution] = useState(initParams.get('res') ?? 'any');
+  const [aspect, setAspect] = useState(initParams.get('aspect') ?? 'any');
+  const [format, setFormat] = useState(initParams.get('format') ?? 'any');
+  const [savedOnly, setSavedOnly] = useState(initParams.get('saved') === '1');
   const [sort, setSort] = useState<LibrarySort>(() => {
+    const fromUrl = initParams.get('sort');
+    if (fromUrl && SORT_OPTIONS.some((o) => o.value === fromUrl)) return fromUrl as LibrarySort;
     try {
       const saved = localStorage.getItem('muso.librarySort') as LibrarySort | null;
       return saved && SORT_OPTIONS.some((o) => o.value === saved) ? saved : 'newest';
@@ -108,6 +118,8 @@ export default function ImagesLibrary({
     }
   });
   const [view, setView] = useState<LibraryView>(() => {
+    const fromUrl = initParams.get('view');
+    if (fromUrl && VIEW_OPTIONS.some((o) => o.value === fromUrl)) return fromUrl as LibraryView;
     try {
       const saved = localStorage.getItem('muso.libraryView') as LibraryView | null;
       return saved && VIEW_OPTIONS.some((o) => o.value === saved) ? saved : 'grid';
@@ -131,6 +143,24 @@ export default function ImagesLibrary({
       // non-fatal
     }
   }, [view]);
+
+  // Mirror the whole view state into the URL hash so a refresh, a shared link
+  // or back/forward reproduces exactly what's on screen.
+  useEffect(() => {
+    const p = new URLSearchParams();
+    if (query.trim()) p.set('q', query.trim());
+    if (category) p.set('cat', category);
+    for (const t of tags) p.append('tag', t);
+    if (resolution !== 'any') p.set('res', resolution);
+    if (aspect !== 'any') p.set('aspect', aspect);
+    if (format !== 'any') p.set('format', format);
+    if (savedOnly) p.set('saved', '1');
+    if (sort !== 'newest') p.set('sort', sort);
+    if (view !== 'grid') p.set('view', view);
+    if (lightbox) p.set('img', lightbox.id);
+    else if (imgIntent) p.set('img', imgIntent);
+    writeHash('images', p);
+  }, [query, category, tags, resolution, aspect, format, savedOnly, sort, view, lightbox, imgIntent]);
 
   // Derived metadata per entry (real dimensions + mime, falling back to params).
   const meta = useMemo(() => {
@@ -303,6 +333,20 @@ export default function ImagesLibrary({
       document.body.style.overflow = previous;
     };
   }, [lightbox]);
+
+  // A shared link (?img=…) opens that image once it's present in the list.
+  useEffect(() => {
+    if (lightbox) {
+      if (imgIntent) setImgIntent(null);
+      return;
+    }
+    if (!imgIntent) return;
+    const entry = history.find((h) => h.id === imgIntent);
+    if (entry) {
+      setLightbox(entry);
+      setImgIntent(null);
+    }
+  }, [history, lightbox, imgIntent]);
 
   // Keep the lightbox in sync with store updates (votes, saves, tagging).
   const lightboxEntry = lightbox ? history.find((h) => h.id === lightbox.id) ?? null : null;

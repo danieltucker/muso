@@ -239,6 +239,12 @@ app.get('/api/history', (req, res) => {
   res.json({ history: all.slice(offset, offset + limit), total: all.length });
 });
 
+app.get('/api/history/:id', (req, res) => {
+  const entry = store.listHistory().find((h) => h.id === req.params.id);
+  if (!entry) throw new ApiError(404, 'History entry not found.');
+  res.json({ entry });
+});
+
 app.put('/api/history/:id', (req, res) => {
   const entry = store.updateHistory(req.params.id, req.body || {});
   if (!entry) throw new ApiError(404, 'History entry not found.');
