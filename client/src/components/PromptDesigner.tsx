@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
-import { shrinkToDataUrl } from '../lib/image';
+import { pastedImages, shrinkFileToDataUrl, shrinkToDataUrl } from '../lib/image';
 import { renderMarkdown } from '../lib/md';
 import { timeAgo } from '../lib/recents';
 import { thumbUrl } from '../lib/thumb';
@@ -70,6 +70,21 @@ export default function PromptDesigner({ template, images, onUsePrompt, onGenera
       .catch(() => {});
   }, []);
 
+  // Pasting an image anywhere inside the chat window attaches it, like the
+  // ✚ button. Text pastes are left to the input.
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const target = e.target;
+      if (!(target instanceof Element) || !target.closest('.chat-drawer')) return;
+      const files = pastedImages(e);
+      if (!files.length) return;
+      e.preventDefault();
+      void attachFiles(files);
+    };
+    document.addEventListener('paste', onPaste);
+    return () => document.removeEventListener('paste', onPaste);
+  });
+
   /** Upsert the current chat on the server (text only — attachments are not stored). */
   function persist(msgs: AssistantMessage[]) {
     const title = (msgs.find((m) => m.role === 'user')?.content ?? 'Conversation').slice(0, 60);
@@ -119,8 +134,9 @@ export default function PromptDesigner({ template, images, onUsePrompt, onGenera
     });
   }
 
-  /** Attach files picked in the file dialog — downscaled so requests stay small. */
-  async function attachFiles(list: FileList | null) {
+  /** Attach files picked in the file dialog or pasted — downscaled so
+      requests stay small. */
+  async function attachFiles(list: FileList | File[] | null) {
     if (!list?.length) return;
     setMenuOpen(false);
     const all = Array.from(list);
@@ -130,13 +146,10 @@ export default function PromptDesigner({ template, images, onUsePrompt, onGenera
     if (isImage.length > room) notify(`Up to ${MAX_ATTACHMENTS} images per message`, 'error');
     const urls: string[] = [];
     for (const file of isImage.slice(0, Math.max(0, room))) {
-      const objUrl = URL.createObjectURL(file);
       try {
-        urls.push(await shrinkToDataUrl(objUrl, 768));
+        urls.push(await shrinkFileToDataUrl(file, 768));
       } catch {
         notify(`Could not read ${file.name}`, 'error');
-      } finally {
-        URL.revokeObjectURL(objUrl);
       }
     }
     if (urls.length) addAttachments(urls);
@@ -257,8 +270,8 @@ export default function PromptDesigner({ template, images, onUsePrompt, onGenera
       <div className="chat-log" ref={logRef}>
         {messages.length === 0 && (
           <p className="note designer-empty">
-            Chat with the designer — describe what you’re after, attach an image and ask for a prompt, or start with
-            a suggestion below.
+            Chat with the designer — describe what you’re after, attach an image (✚, ▣ or just paste it) and ask for a
+            prompt, or start with a suggestion below.
           </p>
         )}
         {messages.map((m, i) => (

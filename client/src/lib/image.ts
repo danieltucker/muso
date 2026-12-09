@@ -5,6 +5,18 @@ const PASS_THROUGH_BYTES = 3_000_000;
 
 export const MAX_REFERENCE_IMAGES = 14;
 
+/** The image files carried by a paste event (text pastes yield an empty list). */
+export function pastedImages(e: ClipboardEvent): File[] {
+  const out: File[] = [];
+  for (const item of e.clipboardData?.items ?? []) {
+    if (item.kind === 'file' && item.type.startsWith('image/')) {
+      const file = item.getAsFile();
+      if (file) out.push(file);
+    }
+  }
+  return out;
+}
+
 /** Derive a prompt-mention token from a file name (e.g. "NDS-412.jpg" → "NDS-412"). */
 export function uniqueToken(fileName: string, taken: string[]): string {
   const base =
@@ -64,22 +76,24 @@ export async function ensureImageData(img: SourceImage): Promise<SourceImage> {
   return { ...img, data };
 }
 
-/**
- * Fetch an image URL and return a downscaled JPEG data URL — used to send a
- * small preview of a generation to the tagging model without huge payloads.
- */
-export async function shrinkToDataUrl(url: string, maxDim = 768): Promise<string> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error('Could not fetch the image');
-  const blob = await res.blob();
-  const dataUrl = await new Promise<string>((resolve, reject) => {
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
     reader.onerror = () => reject(reader.error || new Error('Could not read image'));
     reader.readAsDataURL(blob);
   });
+}
+
+/**
+ * Shrink a File/Blob to a JPEG data URL without any fetch: the app's CSP
+ * (connect-src 'self') blocks fetch() on blob: URLs, so object-URL round
+ * trips would fail — read the bytes directly instead.
+ */
+export async function shrinkFileToDataUrl(file: File | Blob, maxDim = 768): Promise<string> {
+  const dataUrl = await blobToDataUrl(file);
   const img = await loadImage(dataUrl);
-  if (blob.size < 400_000 && Math.max(img.width, img.height) <= maxDim) return dataUrl;
+  if (file.size < 400_000 && Math.max(img.width, img.height) <= maxDim) return dataUrl;
   const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(img.width * scale));
@@ -88,6 +102,16 @@ export async function shrinkToDataUrl(url: string, maxDim = 768): Promise<string
   if (!ctx) throw new Error('Canvas is unavailable in this browser');
   ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
   return canvas.toDataURL('image/jpeg', 0.85);
+}
+
+/**
+ * Fetch an image URL and return a downscaled JPEG data URL — used to send a
+ * small preview of a generation to the tagging model without huge payloads.
+ */
+export async function shrinkToDataUrl(url: string, maxDim = 768): Promise<string> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('Could not fetch the image');
+  return shrinkFileToDataUrl(await res.blob(), maxDim);
 }
 
 /**
