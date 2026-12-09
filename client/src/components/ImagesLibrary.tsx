@@ -763,6 +763,11 @@ export default function ImagesLibrary({
                     </span>
                   )}
                   {badge && <span className="gallery-badge">{badge}</span>}
+                  {isPhoneShaped(entry) && (
+                    <span className="gallery-badge gallery-badge-mobile" title="Phone-shaped (mobile) image">
+                      📱 Mobile
+                    </span>
+                  )}
                   <div className="gallery-actions">
                     <a
                       href={first.url}

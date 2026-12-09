@@ -2139,6 +2139,15 @@ mark.var-highlight-unknown {
   background: rgba(0, 0, 0, 0.6);
   color: #ddd;
 }
+/* Phone-shaped entries wear a mobile badge top-right, beside the resolution
+   badge top-left — so mobile companions are findable at a glance. */
+.gallery-badge-mobile {
+  left: auto;
+  right: 6px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
 
 .gallery-actions {
   position: absolute;
@@ -2317,7 +2326,10 @@ mark.var-highlight-unknown {
   gap: 10px;
 }
 
+/* align-self: center keeps the flex column from stretching the image to the
+   container width — without it a portrait image gets squashed toward square. */
 .lightbox img {
+  align-self: center;
   max-width: 100%;
   max-height: 70vh;
   border-radius: var(--radius-small);

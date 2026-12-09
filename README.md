@@ -59,8 +59,9 @@ Built to be used on your desktop **and your phone** from the same Wi-Fi network.
   as references and a portrait 9:16 (2K) version is generated and linked back
   to the original — a better take, not a crop — so phone-shaped companions
   show up in the 📱 filter; once one exists the button opens it instead. The
-  lightbox scrolls as one flow with a prominent ✕, and owners (or admins) get
-  a Delete button in it
+  lightbox scrolls as one flow with a prominent ✕ (images keep their true
+  aspect), and owners (or admins) get a Delete button in it. Phone-shaped
+  cards wear a 📱 Mobile badge top-right, next to the resolution badge
   (all derived from the real image files), and a ★ Saved filter. Facet counts
   narrow as you filter. New generations are **auto-tagged**
   by the assistant model (it looks at the image): tags, a one-sentence
