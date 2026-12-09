@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { timeAgo } from '../lib/recents';
 import { thumbUrl } from '../lib/thumb';
-import type { AdminState, Health, Notify, User } from '../types';
+import type { AdminAnalytics, AdminState, Health, Notify, User } from '../types';
 
 interface Props {
   health: Health | null;
@@ -24,6 +24,7 @@ export default function AdminPanel({ health, notify, me }: Props) {
   const [unlocked, setUnlocked] = useState(false);
   const [state, setState] = useState<AdminState | null>(null);
   const [users, setUsers] = useState<User[]>([]);
+  const [analytics, setAnalytics] = useState<AdminAnalytics | null>(null);
   const [resetPw, setResetPw] = useState<Record<string, string>>({});
   const [newUser, setNewUser] = useState<{ username: string; password: string; role: 'admin' | 'user' }>({
     username: '',
@@ -39,9 +40,10 @@ export default function AdminPanel({ health, notify, me }: Props) {
   const load = useCallback(
     async (k: string) => {
       try {
-        const [s, u] = await Promise.all([api.adminState(k), api.adminUsers(k)]);
+        const [s, u, a] = await Promise.all([api.adminState(k), api.adminUsers(k), api.adminAnalytics(k)]);
         setState(s);
         setUsers(u.users);
+        setAnalytics(a);
         setUnlocked(true);
       } catch (e) {
         setUnlocked(false);
@@ -321,6 +323,91 @@ export default function AdminPanel({ health, notify, me }: Props) {
           </button>
         </div>
       </section>
+
+      {analytics && (
+        <section className="admin-section">
+          <h3 className="admin-heading">Activity &amp; analytics</h3>
+          <div className="admin-cards">
+            <div className="admin-card">
+              <span className="admin-card-value">{analytics.totals.users}</span>
+              <span className="admin-card-label">users</span>
+            </div>
+            <div className="admin-card">
+              <span className="admin-card-value">{analytics.totals.activeToday}</span>
+              <span className="admin-card-label">active today</span>
+            </div>
+            <div className="admin-card">
+              <span className="admin-card-value">{analytics.totals.generations}</span>
+              <span className="admin-card-label">generations</span>
+            </div>
+            <div className="admin-card">
+              <span className="admin-card-value">${analytics.totals.totalCost.toFixed(2)}</span>
+              <span className="admin-card-label">total spend</span>
+            </div>
+            <div className="admin-card">
+              <span className="admin-card-value">{analytics.totals.downloads}</span>
+              <span className="admin-card-label">downloads</span>
+            </div>
+            <div className="admin-card">
+              <span className="admin-card-value">{analytics.totals.opens}</span>
+              <span className="admin-card-label">opens</span>
+            </div>
+            <div className="admin-card">
+              <span className="admin-card-value">{analytics.totals.flagged}</span>
+              <span className="admin-card-label">flagged NSFW</span>
+            </div>
+            <div className="admin-card">
+              <span className="admin-card-value">{analytics.totals.removedReferences}</span>
+              <span className="admin-card-label">removed refs</span>
+            </div>
+            <div className="admin-card">
+              <span className="admin-card-value">{analytics.totals.bans}</span>
+              <span className="admin-card-label">banned IPs</span>
+            </div>
+          </div>
+
+          <div className="admin-analytics-cols">
+            <div>
+              <h4 className="admin-subheading">Per user</h4>
+              {analytics.users.map((u) => (
+                <div className="admin-userstat" key={u.id}>
+                  <span className="admin-ref-name">{u.username}</span>
+                  <span>{u.generations} gen</span>
+                  <span>${u.cost.toFixed(2)}</span>
+                  <span>{u.downloads} dl</span>
+                  <span>{u.opens} opens</span>
+                  <span>{u.likes} likes</span>
+                  <span>
+                    {u.references} refs{u.removedReferences > 0 && ` (${u.removedReferences} removed)`}
+                    {u.flaggedReferences > 0 && ` · ${u.flaggedReferences} flagged`}
+                  </span>
+                  <span>{u.prompts} prompts</span>
+                </div>
+              ))}
+            </div>
+            <div>
+              <h4 className="admin-subheading">Last 14 days</h4>
+              <div className="admin-days">
+                {analytics.days
+                  .slice()
+                  .reverse()
+                  .map((d) => {
+                    const max = Math.max(1, ...analytics.days.map((x) => x.generations));
+                    return (
+                      <div className="admin-day" key={d.date}>
+                        <span className="admin-day-date">{d.date.slice(5)}</span>
+                        <span className="admin-day-bar" style={{ width: `${Math.round((d.generations / max) * 100)}%` }} />
+                        <span className="admin-day-nums">
+                          {d.generations} gen · {d.activeUsers} active
+                        </span>
+                      </div>
+                    );
+                  })}
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
 
       <section className="admin-section">
         <h3 className="admin-heading">Categories</h3>

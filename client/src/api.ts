@@ -1,4 +1,5 @@
 import type {
+  AdminAnalytics,
   AdminState,
   AssistantMessage,
   GenParams,
@@ -118,6 +119,9 @@ export const api = {
   adminState: (key?: string) => request<AdminState>('/api/admin/state', { headers: adminHeaders(key) }),
 
   adminUsers: (key?: string) => request<{ users: User[] }>('/api/admin/users', { headers: adminHeaders(key) }),
+
+  adminAnalytics: (key?: string) =>
+    request<AdminAnalytics>('/api/admin/analytics', { headers: adminHeaders(key) }),
 
   adminCreateUser: (key: string | undefined, body: { username: string; password: string; role?: 'admin' | 'user' }) =>
     request<{ user: User }>('/api/admin/users', {

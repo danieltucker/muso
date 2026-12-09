@@ -31,7 +31,7 @@ const FILES = {
 // Library retention: the newest N generations are kept, older ones are dropped
 // (and their files deleted). Configurable so large libraries can opt in.
 const HISTORY_LIMIT = Math.max(1, Number(process.env.MUSO_HISTORY_LIMIT) || 200);
-const IPLOG_LIMIT = 500;
+const IPLOG_LIMIT = 3000;
 
 /** Best-effort removal of a generated thumbnail (thumbs are named <base>.jpg). */
 function unlinkThumb(dir, file) {
@@ -472,6 +472,88 @@ export const store = {
     return true;
   },
 
+  // ── Analytics (admin): what users have done, activity, moderation ──────────
+  getAnalytics() {
+    const users = this.listUsers();
+    const history = this.listHistory();
+    const refs = this.rawReferences();
+    const prompts = this.listPrompts();
+    const iplog = readJSON(FILES.iplog, []);
+
+    const perUser = new Map();
+    for (const u of users) {
+      perUser.set(u.id, {
+        id: u.id,
+        username: u.username,
+        role: u.role === 'admin' ? 'admin' : 'user',
+        totpEnabled: Boolean(u.totpSecret),
+        lastLoginAt: u.lastLoginAt ?? null,
+        generations: 0,
+        downloads: 0,
+        opens: 0,
+        likes: 0,
+        cost: 0,
+        references: 0,
+        removedReferences: 0,
+        flaggedReferences: 0,
+        prompts: 0,
+      });
+    }
+    for (const h of history) {
+      const s = perUser.get(h.userId);
+      if (!s) continue;
+      s.generations += 1;
+      s.downloads += h.downloads || 0;
+      s.opens += h.clicks || 0;
+      s.likes += h.likes || 0;
+      s.cost += h.cost || 0;
+    }
+    for (const r of refs) {
+      const s = perUser.get(r.userId);
+      if (!s) continue;
+      s.references += 1;
+      if (r.removed) s.removedReferences += 1;
+      if (r.nsfw === true) s.flaggedReferences += 1;
+    }
+    for (const p of prompts) {
+      const s = perUser.get(p.userId);
+      if (s) s.prompts += 1;
+    }
+
+    // Daily activity for the last 14 days: generations + unique active users.
+    const days = [];
+    for (let i = 13; i >= 0; i -= 1) {
+      const date = new Date(Date.now() - i * 86400000).toISOString().slice(0, 10);
+      days.push({ date, generations: 0, activeUsers: new Set() });
+    }
+    const byDate = new Map(days.map((d) => [d.date, d]));
+    for (const h of history) {
+      const day = byDate.get((h.createdAt || '').slice(0, 10));
+      if (day) day.generations += 1;
+    }
+    for (const e of iplog) {
+      const day = byDate.get((e.at || '').slice(0, 10));
+      if (day && e.userId) day.activeUsers.add(e.userId);
+    }
+
+    const today = new Date().toISOString().slice(0, 10);
+    return {
+      totals: {
+        users: users.length,
+        activeToday: byDate.get(today)?.activeUsers.size ?? 0,
+        generations: history.length,
+        downloads: history.reduce((a, h) => a + (h.downloads || 0), 0),
+        opens: history.reduce((a, h) => a + (h.clicks || 0), 0),
+        totalCost: history.reduce((a, h) => a + (h.cost || 0), 0),
+        flagged: refs.filter((r) => r.nsfw === true).length,
+        removedReferences: refs.filter((r) => r.removed).length,
+        bans: this.getBans().length,
+      },
+      users: [...perUser.values()],
+      days: days.map((d) => ({ date: d.date, generations: d.generations, activeUsers: d.activeUsers.size })),
+    };
+  },
+
   // ── Users & sessions ───────────────────────────────────────────────────────
   listUsers() {
     return readJSON(FILES.users, []);
@@ -631,9 +713,16 @@ export const store = {
     return readJSON(FILES.iplog, []);
   },
 
-  addIpLog({ ip, method, path: reqPath }) {
+  addIpLog({ ip, method, path: reqPath, userId }) {
     const log = this.getIpLog();
-    log.push({ ip: String(ip || 'unknown'), method: String(method || ''), path: String(reqPath || ''), at: new Date().toISOString() });
+    log.push({
+      ip: String(ip || 'unknown'),
+      method: String(method || ''),
+      path: String(reqPath || ''),
+      // who was signed in (null in open mode) — powers daily-active stats
+      userId: userId || null,
+      at: new Date().toISOString(),
+    });
     writeJSON(FILES.iplog, log.slice(-IPLOG_LIMIT));
   },
 

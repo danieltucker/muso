@@ -53,7 +53,9 @@ app.use((req, res, next) => {
   }
   if (req.path.startsWith('/api/') && !req.path.startsWith('/api/health')) {
     try {
-      store.addIpLog({ ip, method: req.method, path: req.path });
+      // userId (when signed in) powers per-user activity + daily-active stats.
+      const u = currentUser(req);
+      store.addIpLog({ ip, method: req.method, path: req.path, userId: u?.id });
     } catch {
       // logging is best-effort
     }
@@ -573,6 +575,10 @@ app.post(
     res.json({ ok: true });
   })
 );
+
+app.get('/api/admin/analytics', requireAdmin, (req, res) => {
+  res.json(store.getAnalytics());
+});
 
 app.get('/api/admin/state', requireAdmin, (req, res) => {
   res.json({

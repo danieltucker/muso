@@ -132,6 +132,39 @@ export interface ReferenceMeta {
   removedAt?: string | null;
 }
 
+export interface AdminUserStats {
+  id: string;
+  username: string;
+  role: 'admin' | 'user';
+  totpEnabled: boolean;
+  lastLoginAt: string | null;
+  generations: number;
+  downloads: number;
+  opens: number;
+  likes: number;
+  cost: number;
+  references: number;
+  removedReferences: number;
+  flaggedReferences: number;
+  prompts: number;
+}
+
+export interface AdminAnalytics {
+  totals: {
+    users: number;
+    activeToday: number;
+    generations: number;
+    downloads: number;
+    opens: number;
+    totalCost: number;
+    flagged: number;
+    removedReferences: number;
+    bans: number;
+  };
+  users: AdminUserStats[];
+  days: Array<{ date: string; generations: number; activeUsers: number }>;
+}
+
 export interface User {
   id: string;
   username: string;
