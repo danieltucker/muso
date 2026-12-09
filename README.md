@@ -15,7 +15,9 @@ Built to be used on your desktop **and your phone** from the same Wi-Fi network.
   suggestions with one tap. Every message automatically includes your current
   prompt, so “make it more Ansel Adams” just works — no need to resend it.
   Attach images (✚ from your device, ▣ from your reference images) and ask
-  for a prompt based on what they show.
+  for a prompt based on what they show. Replies render as formatted text
+  (bold, lists, code), and conversations are **saved per account** — reopen
+  any of them from the History button (text is kept; attachments are not).
 - **Typed variables with autocomplete** — type `{{` in the editor to insert
   variables (text, dropdowns, multi-selects, random picks, numbers, or built-ins
   like today's date), and `@` for uploaded images. A suggestion search helps

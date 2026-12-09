@@ -3,6 +3,7 @@ import type {
   AdminState,
   AdminUserActivity,
   AssistantMessage,
+  DesignerConversation,
   GenParams,
   Health,
   HistoryEntry,
@@ -180,4 +181,16 @@ export const api = {
 
   assist: (body: { system?: string; messages: AssistantMessage[] }) =>
     request<{ text: string; model: string }>('/api/assistant', { method: 'POST', body: JSON.stringify(body) }),
+
+  // ── Designer conversations (saved so chats can be revisited) ───────────────
+  listConversations: () => request<{ conversations: DesignerConversation[] }>('/api/designer/conversations'),
+
+  saveConversation: (body: { id?: string; title: string; messages: AssistantMessage[] }) =>
+    request<{ conversation: DesignerConversation }>('/api/designer/conversations', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  deleteConversation: (id: string) =>
+    request<{ ok: boolean }>(`/api/designer/conversations/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 };

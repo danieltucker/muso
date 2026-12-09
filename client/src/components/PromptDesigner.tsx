@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { shrinkToDataUrl } from '../lib/image';
+import { renderMarkdown } from '../lib/md';
+import { timeAgo } from '../lib/recents';
 import { thumbUrl } from '../lib/thumb';
 import { extractMentions, extractVariables } from '../template';
-import type { AssistantMessage, Notify, SourceImage } from '../types';
+import type { AssistantMessage, DesignerConversation, Notify, SourceImage } from '../types';
 
 interface Props {
   template: string;
@@ -27,6 +29,10 @@ export default function PromptDesigner({ template, images, onUsePrompt, notify }
   const [busy, setBusy] = useState(false);
   const [attachments, setAttachments] = useState<string[]>([]);
   const [menuOpen, setMenuOpen] = useState(false);
+  // Saved conversations (server-side, per user) — reopen any of them.
+  const [conversations, setConversations] = useState<DesignerConversation[]>([]);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const convIdRef = useRef<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
 
@@ -35,6 +41,26 @@ export default function PromptDesigner({ template, images, onUsePrompt, notify }
     const log = logRef.current;
     if (log) log.scrollTop = log.scrollHeight;
   }, [messages, busy, attachments]);
+
+  // Load the saved conversation list once on mount.
+  useEffect(() => {
+    api
+      .listConversations()
+      .then(({ conversations: list }) => setConversations(list))
+      .catch(() => {});
+  }, []);
+
+  /** Upsert the current chat on the server (text only — attachments are not stored). */
+  function persist(msgs: AssistantMessage[]) {
+    const title = (msgs.find((m) => m.role === 'user')?.content ?? 'Conversation').slice(0, 60);
+    api
+      .saveConversation({ id: convIdRef.current ?? undefined, title, messages: msgs })
+      .then(({ conversation }) => {
+        convIdRef.current = conversation.id;
+        setConversations((list) => [conversation, ...list.filter((c) => c.id !== conversation.id)]);
+      })
+      .catch(() => {});
+  }
 
   function systemPrompt(): string {
     const varNames = extractVariables(template);
@@ -126,7 +152,9 @@ export default function PromptDesigner({ template, images, onUsePrompt, notify }
     setBusy(true);
     try {
       const res = await api.assist({ system: systemPrompt(), messages: nextMessages });
-      setMessages((m) => [...m, { role: 'assistant', content: res.text }]);
+      const reply: AssistantMessage = { role: 'assistant', content: res.text };
+      setMessages((m) => [...m, reply]);
+      persist([...nextMessages, reply]);
     } catch (e) {
       const message = (e as Error).message;
       setMessages((m) => [...m, { role: 'assistant', content: `⚠️ ${message}` }]);
@@ -140,6 +168,72 @@ export default function PromptDesigner({ template, images, onUsePrompt, notify }
 
   return (
     <>
+      <div className="designer-toolbar">
+        <button
+          type="button"
+          className="btn btn-small btn-ghost"
+          onClick={() => {
+            convIdRef.current = null;
+            setMessages([]);
+            setAttachments([]);
+            setHistoryOpen(false);
+          }}
+          title="Start a fresh conversation (this one stays in History)"
+        >
+          ✎ New chat
+        </button>
+        <span className="designer-toolbar-spacer" />
+        <button
+          type="button"
+          className="btn btn-small btn-ghost"
+          onClick={() => setHistoryOpen((o) => !o)}
+          aria-expanded={historyOpen}
+          title="Previous conversations"
+        >
+          History{conversations.length > 0 ? ` (${conversations.length})` : ''}
+        </button>
+      </div>
+
+      {historyOpen && (
+        <div className="designer-history">
+          {conversations.length === 0 && <p className="note">No saved conversations yet.</p>}
+          {conversations.map((c) => (
+            <div className={`designer-history-item ${c.id === convIdRef.current ? 'active' : ''}`} key={c.id}>
+              <button
+                type="button"
+                className="designer-history-open"
+                title={`Open “${c.title}”`}
+                onClick={() => {
+                  setMessages(c.messages);
+                  convIdRef.current = c.id;
+                  setHistoryOpen(false);
+                }}
+              >
+                <span className="designer-history-title">{c.title}</span>
+                <span className="designer-history-when">
+                  {c.updatedAt ? timeAgo(c.updatedAt) : ''} · {c.messages.length} message{c.messages.length === 1 ? '' : 's'}
+                </span>
+              </button>
+              <button
+                type="button"
+                className="designer-history-del"
+                aria-label={`Delete conversation “${c.title}”`}
+                title="Delete this conversation"
+                onClick={() => {
+                  void api
+                    .deleteConversation(c.id)
+                    .then(() => setConversations((list) => list.filter((x) => x.id !== c.id)))
+                    .catch(() => {});
+                  if (convIdRef.current === c.id) convIdRef.current = null;
+                }}
+              >
+                ✕
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
       <div className="chat-log" ref={logRef}>
         {messages.length === 0 && (
           <p className="note designer-empty">
@@ -156,7 +250,7 @@ export default function PromptDesigner({ template, images, onUsePrompt, notify }
                 ))}
               </div>
             )}
-            {m.content}
+            {m.role === 'assistant' ? <div className="md">{renderMarkdown(m.content)}</div> : m.content}
             {m.role === 'assistant' &&
               promptBlocks(m.content).map((block, j) => (
                 <div className="prompt-block" key={j}>

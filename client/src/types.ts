@@ -104,6 +104,15 @@ export interface AssistantMessage {
   images?: string[];
 }
 
+/** A saved prompt-designer chat (persisted server-side, text only). */
+export interface DesignerConversation {
+  id: string;
+  title: string;
+  messages: AssistantMessage[];
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export interface Health {
   ok: boolean;
   openrouter: boolean;
