@@ -30,6 +30,9 @@ interface Props {
   /** signed-out visitors browse only — curation (votes, saves, prompt/reference
       actions) needs an account */
   loggedIn?: boolean;
+  /** admins may correct tags + category from the lightbox */
+  isAdmin?: boolean;
+  onSetMeta?: (id: string, meta: { tags: string[]; category: string }) => void;
 }
 
 const UNCATEGORIZED = 'Uncategorized';
@@ -98,6 +101,8 @@ export default function ImagesLibrary({
   onDelete,
   canDelete,
   loggedIn = true,
+  isAdmin = false,
+  onSetMeta,
 }: Props) {
   const isMobile = useMediaQuery('(max-width: 959px)');
   // Initial view state comes from the URL hash so refreshes and shared links
@@ -135,6 +140,18 @@ export default function ImagesLibrary({
     }
   });
   const [lightbox, setLightbox] = useState<HistoryEntry | null>(null);
+
+  // Admin metadata editor (tags + category) inside the lightbox.
+  const [editingMeta, setEditingMeta] = useState(false);
+  const [editTags, setEditTags] = useState<string[]>([]);
+  const [editCategory, setEditCategory] = useState('');
+  const [tagDraft, setTagDraft] = useState('');
+
+  // A different (or closed) lightbox image means the editor starts over.
+  useEffect(() => {
+    setEditingMeta(false);
+    setTagDraft('');
+  }, [lightbox?.id]);
 
   useEffect(() => {
     try {
@@ -357,6 +374,26 @@ export default function ImagesLibrary({
 
   // Keep the lightbox in sync with store updates (votes, saves, tagging).
   const lightboxEntry = lightbox ? history.find((h) => h.id === lightbox.id) ?? null : null;
+
+  /** Admin metadata editor helpers. */
+  const startMetaEdit = (entry: HistoryEntry) => {
+    setEditTags(entry.tags ?? []);
+    setEditCategory(entry.category || '');
+    setTagDraft('');
+    setEditingMeta(true);
+  };
+
+  const addTagDraft = () => {
+    const t = tagDraft.trim().toLowerCase();
+    if (!t) return;
+    setEditTags((ts) => (ts.includes(t) || ts.length >= 12 ? ts : [...ts, t]));
+    setTagDraft('');
+  };
+
+  const saveMeta = (entry: HistoryEntry) => {
+    onSetMeta?.(entry.id, { tags: editTags, category: editCategory.trim() });
+    setEditingMeta(false);
+  };
 
   const filterSections = (
     <>
@@ -730,6 +767,73 @@ export default function ImagesLibrary({
                     #{tag}
                   </button>
                 ))}
+              </div>
+            )}
+            {isAdmin && (
+              <div className="row" style={{ marginTop: 8 }}>
+                <button
+                  className="btn btn-small btn-ghost"
+                  onClick={() => (editingMeta ? setEditingMeta(false) : startMetaEdit(lightboxEntry))}
+                  title={editingMeta ? 'Close the editor' : 'Correct the category or tags on this image'}
+                >
+                  {editingMeta ? 'Done' : '✎ Edit tags & category'}
+                </button>
+              </div>
+            )}
+            {isAdmin && editingMeta && (
+              <div className="lightbox-edit">
+                <label>
+                  Category
+                  <select value={editCategory} onChange={(e) => setEditCategory(e.target.value)}>
+                    {editCategory && !categories.includes(editCategory) && (
+                      <option value={editCategory}>{editCategory}</option>
+                    )}
+                    {categories.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <div className="tag-editor">
+                  {editTags.map((t) => (
+                    <span className="chip" key={t}>
+                      #{t}
+                      <button
+                        type="button"
+                        aria-label={`Remove tag ${t}`}
+                        title={`Remove #${t}`}
+                        onClick={() => setEditTags((ts) => ts.filter((x) => x !== t))}
+                      >
+                        ✕
+                      </button>
+                    </span>
+                  ))}
+                  <input
+                    type="text"
+                    value={tagDraft}
+                    onChange={(e) => setTagDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        addTagDraft();
+                      }
+                    }}
+                    placeholder="Add a tag…"
+                    aria-label="Add a tag"
+                  />
+                  <button type="button" className="btn btn-small btn-ghost" onClick={addTagDraft} disabled={!tagDraft.trim()}>
+                    Add
+                  </button>
+                </div>
+                <div className="row">
+                  <button className="btn btn-small btn-primary" onClick={() => saveMeta(lightboxEntry)}>
+                    Save
+                  </button>
+                  <button className="btn btn-small btn-ghost" onClick={() => setEditingMeta(false)}>
+                    Cancel
+                  </button>
+                </div>
               </div>
             )}
             <div className="lightbox-meta">

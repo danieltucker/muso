@@ -725,6 +725,23 @@ app.post(
   })
 );
 
+/** Admins correct auto-tagging mistakes: tags + category on any entry.
+    store.updateHistory normalizes both (lowercase tags, capped; trimmed category). */
+app.put(
+  '/api/admin/history/:id',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const entry = store.listHistory().find((h) => h.id === req.params.id);
+    if (!entry) throw new ApiError(404, 'History entry not found.');
+    const updated = store.updateHistory(entry.id, {
+      tags: req.body?.tags,
+      category: req.body?.category,
+    });
+    if (!updated) throw new ApiError(404, 'History entry not found.');
+    res.json({ entry: updated });
+  })
+);
+
 /** Everything an admin can see about one account: their images, references and IPs. */
 app.get('/api/admin/users/:id/activity', requireAdmin, (req, res) => {
   const user = store.findUserById(req.params.id);

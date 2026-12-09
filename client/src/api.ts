@@ -178,6 +178,12 @@ export const api = {
   getHistoryEntry: (id: string) => request<{ entry: HistoryEntry }>(`/api/history/${encodeURIComponent(id)}`),
 
   deleteHistory: (id: string) => request<{ ok: boolean }>(`/api/history/${id}`, { method: 'DELETE' }),
+  /** admin-only: correct an entry's tags + category */
+  setEntryMeta: (id: string, meta: { tags: string[]; category: string }) =>
+    request<{ entry: HistoryEntry }>(`/api/admin/history/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(meta),
+    }),
 
   assist: (body: { system?: string; messages: AssistantMessage[] }) =>
     request<{ text: string; model: string }>('/api/assistant', { method: 'POST', body: JSON.stringify(body) }),

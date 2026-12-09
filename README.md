@@ -57,7 +57,9 @@ Built to be used on your desktop **and your phone** from the same Wi-Fi network.
   by the assistant model (it looks at the image): tags, a one-sentence
   description and a category from the approved list.
   Older images can be backfilled with “✦ Tag older images”, and anything the
-  model judges to be adult content gets an **NSFW flag**.
+  model judges to be adult content gets an **NSFW flag**. When the model
+  files something wrong, **admins can correct it**: open the image and use
+  “✎ Edit tags & category”.
 - **Sorting, views & analytics** — sort by newest, oldest, most downloaded, top
   rated, most viewed or most opened; switch between a small grid, a large grid
   and a details column with per-image stats. Views, downloads and opens are

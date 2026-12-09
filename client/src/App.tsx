@@ -473,6 +473,21 @@ export default function App() {
     if (current) void useAsReference(current);
   }, [current, useAsReference]);
 
+  /** Admin correction of auto-tagging: tags + category on any entry. */
+  const setEntryMeta = useCallback(
+    async (id: string, meta: { tags: string[]; category: string }) => {
+      try {
+        const { entry } = await api.setEntryMeta(id, meta);
+        setHistory((h) => h.map((e) => (e.id === entry.id ? entry : e)));
+        setCurrent((c) => (c?.id === entry.id ? entry : c));
+        notify('Image metadata updated');
+      } catch (e) {
+        notify((e as Error).message, 'error');
+      }
+    },
+    [notify]
+  );
+
   /** The library is shared, but only your own images (or any, for admins)
       may be deleted. Open mode (no accounts yet) allows everything. */
   const canDeleteEntry = useCallback(
@@ -681,6 +696,8 @@ export default function App() {
                 onUseAsReference={useAsReference}
                 onDelete={deleteHistory}
                 canDelete={canDeleteEntry}
+                isAdmin={isAdmin}
+                onSetMeta={setEntryMeta}
               />
             ) : tab === 'admin' && isAdmin && me ? (
               <AdminPanel notify={notify} me={me} />
