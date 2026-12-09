@@ -107,6 +107,11 @@ export default function App() {
     return () => window.removeEventListener('muso:unauthorized', onUnauthorized);
   }, []);
 
+  // The Admin tab exists only for signed-in admins; anywhere else falls back.
+  useEffect(() => {
+    if (tab === 'admin' && authChecked && me?.role !== 'admin') setTab('prompt');
+  }, [tab, authChecked, me]);
+
   const logout = useCallback(async () => {
     try {
       await api.logout();
@@ -425,6 +430,8 @@ export default function App() {
     );
   }
 
+  const isAdmin = me?.role === 'admin';
+  const navTabs = isAdmin ? TABS : TABS.filter((t) => t.id !== 'admin');
   const isFull = tab === 'images' || tab === 'admin';
   // On phones the stage (current image) sits above the composer on the prompt
   // tab — but only when there is something to show: a generated image, or an
@@ -445,7 +452,7 @@ export default function App() {
         </div>
         {!isMobile && (
           <nav className="maintabs" aria-label="Main navigation">
-            {TABS.map((t) => (
+            {navTabs.map((t) => (
               <button key={t.id} className={`tab ${tab === t.id ? 'active' : ''}`} onClick={() => setTab(t.id)}>
                 {t.label}
               </button>
@@ -561,8 +568,8 @@ export default function App() {
                 onUseAsReference={useAsReference}
                 onDelete={deleteHistory}
               />
-            ) : tab === 'admin' ? (
-              <AdminPanel health={health} notify={notify} me={me} />
+            ) : tab === 'admin' && isAdmin && me ? (
+              <AdminPanel notify={notify} me={me} />
             ) : (
               <Stage
                 current={current}
@@ -580,7 +587,7 @@ export default function App() {
 
       {isMobile && (
         <nav className="bottomnav" aria-label="Main navigation">
-          {TABS.map((t) => (
+          {navTabs.map((t) => (
             <button key={t.id} className={`tab ${tab === t.id ? 'active' : ''}`} onClick={() => setTab(t.id)}>
               <span className="glyph">{t.glyph}</span>
               {t.label}

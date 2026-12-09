@@ -53,7 +53,7 @@ Built to be used on your desktop **and your phone** from the same Wi-Fi network.
   aspect ratio and format (derived from the real image files), and a ★ Saved
   filter. Facet counts narrow as you filter. New generations are **auto-tagged**
   by the assistant model (it looks at the image): tags, a one-sentence
-  description and a category from the approved list, with per-image cost shown.
+  description and a category from the approved list.
   Older images can be backfilled with “✦ Tag older images”, and anything the
   model judges to be adult content gets an **NSFW flag**.
 - **Sorting, views & analytics** — sort by newest, oldest, most downloaded, top
@@ -78,11 +78,14 @@ Built to be used on your desktop **and your phone** from the same Wi-Fi network.
   instance the **first account created becomes the admin owner** and takes over
   any data already present; admins can create users and reset passwords from
   the Admin panel. `OPEN_SIGNUP=false` turns off self sign-up.
-- **Admin panel** — gated by `ADMIN_KEY` in `.env` or by a signed-in admin
-  account: manage persisted
-  reference images (screen, re-screen, delete), edit the approved category list,
-  and review an **IP log with one-click banning**. Every uploaded reference
-  image is screened for NSFW content on upload; flagged uploads raise an alert.
+- **Admin panel** — visible only to signed-in **admin accounts**, split into
+  tabs: an **Overview** with stat cards, 14-day activity graphs (generations,
+  daily actives) and per-user spend; **Users** (create accounts, reset
+  passwords, ban/unban, and expand any user to see their generated images,
+  reference uploads and IP addresses); **References** (screen, re-screen,
+  restore, delete — click any thumbnail to zoom); and **Categories**. Every
+  uploaded reference image is screened for NSFW content on upload; flagged
+  uploads raise an alert.
 - **Phone-friendly** — responsive layout with bottom navigation, installable as a
   PWA (Add to Home Screen).
 
@@ -150,7 +153,7 @@ Or in **Dockhand**: create a stack from the Git repo `danieltucker/muso`, and se
 | `OPENROUTER_API_KEY`  | yes      | —                                | Powers generation + designer     |
 | `IMAGE_MODEL`         | no       | `google/gemini-nano-banana-3`    | Image generation model           |
 | `ASSISTANT_MODEL`     | no       | `anthropic/claude-sonnet-4.5`    | Prompt designer model            |
-| `ADMIN_KEY`           | no       | *(admin panel disabled)*         | Enables the Admin tab            |
+| `ADMIN_KEY`           | no       | —                                | Admin API access without a login |
 | `OPENROUTER_BASE_URL` | no       | `https://openrouter.ai/api/v1`   | OpenRouter endpoint              |
 | `MUSO_HISTORY_LIMIT`  | no       | `200`                            | How many generations to keep     |
 | `OPEN_SIGNUP`         | no       | `true`                           | `false` disables self sign-up    |
@@ -164,11 +167,12 @@ your library. The image itself is stateless.
 **Updating** — push changes to GitHub and let Dockhand pull/rebuild (its Git
 integration), or run `docker compose up -d --build` on the host.
 
-**Security note** — Musō has no user login. Anyone who can reach the port can
-generate images (spending your OpenRouter credits) and browse your library.
-Keep it on your LAN/VPN (e.g. Tailscale), bind to `127.0.0.1` behind an
+**Security note** — with accounts in place a sign-in gate protects the app,
+but until the first account exists the instance runs **open** (anyone who can
+reach the port can generate images and browse). Create the owner account early,
+keep it on your LAN/VPN (e.g. Tailscale), bind to `127.0.0.1` behind an
 authenticated reverse proxy, or use a host-level firewall. `ADMIN_KEY` only
-gates the Admin panel, not the main app.
+gates admin API access, not the main app.
 
 ## Prompt variables
 

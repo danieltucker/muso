@@ -1,6 +1,7 @@
 import type {
   AdminAnalytics,
   AdminState,
+  AdminUserActivity,
   AssistantMessage,
   GenParams,
   Health,
@@ -38,9 +39,6 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
   return res.json();
 }
-
-/** Admin calls work with the ADMIN_KEY header or a signed-in admin session. */
-const adminHeaders = (key?: string): Record<string, string> => (key ? { 'X-Admin-Key': key } : {});
 
 export const api = {
   health: () => request<Health>('/api/health'),
@@ -115,70 +113,47 @@ export const api = {
   twofaDisable: (password: string) =>
     request<{ user: User }>('/api/auth/2fa/disable', { method: 'POST', body: JSON.stringify({ password }) }),
 
-  // ── Admin (ADMIN_KEY header or signed-in admin session) ──────────────────
-  adminState: (key?: string) => request<AdminState>('/api/admin/state', { headers: adminHeaders(key) }),
+  // ── Admin (signed-in admin session) ───────────────────────────────────────
+  adminState: () => request<AdminState>('/api/admin/state'),
 
-  adminUsers: (key?: string) => request<{ users: User[] }>('/api/admin/users', { headers: adminHeaders(key) }),
+  adminUsers: () => request<{ users: User[] }>('/api/admin/users'),
 
-  adminAnalytics: (key?: string) =>
-    request<AdminAnalytics>('/api/admin/analytics', { headers: adminHeaders(key) }),
+  adminAnalytics: () => request<AdminAnalytics>('/api/admin/analytics'),
 
-  adminCreateUser: (key: string | undefined, body: { username: string; password: string; role?: 'admin' | 'user' }) =>
-    request<{ user: User }>('/api/admin/users', {
-      method: 'POST',
-      body: JSON.stringify(body),
-      headers: adminHeaders(key),
-    }),
+  adminCreateUser: (body: { username: string; password: string; role?: 'admin' | 'user' }) =>
+    request<{ user: User }>('/api/admin/users', { method: 'POST', body: JSON.stringify(body) }),
 
-  adminResetPassword: (key: string | undefined, id: string, password: string) =>
+  adminResetPassword: (id: string, password: string) =>
     request<{ ok: boolean }>(`/api/admin/users/${id}/password`, {
       method: 'POST',
       body: JSON.stringify({ password }),
-      headers: adminHeaders(key),
     }),
 
-  adminBan: (key: string | undefined, ip: string) =>
-    request<{ bans: string[] }>('/api/admin/bans', {
+  /** Ban (or unban) an account; banning ends all of their sessions. */
+  adminSetUserBanned: (id: string, banned: boolean) =>
+    request<{ user: User }>(`/api/admin/users/${id}/ban`, {
       method: 'POST',
-      headers: adminHeaders(key),
-      body: JSON.stringify({ ip }),
+      body: JSON.stringify({ banned }),
     }),
 
-  adminUnban: (key: string | undefined, ip: string) =>
-    request<{ bans: string[] }>(`/api/admin/bans?ip=${encodeURIComponent(ip)}`, {
-      method: 'DELETE',
-      headers: adminHeaders(key),
-    }),
+  /** One user's generated images, references and IP addresses. */
+  adminUserActivity: (id: string) => request<AdminUserActivity>(`/api/admin/users/${id}/activity`),
 
-  adminClearIps: (key?: string) =>
-    request<{ ok: boolean }>('/api/admin/ips', { method: 'DELETE', headers: adminHeaders(key) }),
-
-  adminCategories: (key: string | undefined, categories: string[]) =>
+  adminCategories: (categories: string[]) =>
     request<{ config: { categories: string[] } }>('/api/admin/categories', {
       method: 'PUT',
-      headers: adminHeaders(key),
       body: JSON.stringify({ categories }),
     }),
 
-  adminScanReference: (key: string | undefined, id: string) =>
-    request<{ reference: ReferenceMeta }>(`/api/admin/references/${id}/scan`, {
-      method: 'POST',
-      headers: adminHeaders(key),
-    }),
+  adminScanReference: (id: string) =>
+    request<{ reference: ReferenceMeta }>(`/api/admin/references/${id}/scan`, { method: 'POST' }),
 
   /** Put a soft-removed reference back into prompts. */
-  adminRestoreReference: (key: string | undefined, id: string) =>
-    request<{ reference: ReferenceMeta }>(`/api/admin/references/${id}/restore`, {
-      method: 'POST',
-      headers: adminHeaders(key),
-    }),
+  adminRestoreReference: (id: string) =>
+    request<{ reference: ReferenceMeta }>(`/api/admin/references/${id}/restore`, { method: 'POST' }),
 
   /** Permanent delete: file + thumbnails + manifest entry. */
-  adminDeleteReference: (key: string | undefined, id: string) =>
-    request<{ ok: boolean }>(`/api/admin/references/${id}`, {
-      method: 'DELETE',
-      headers: adminHeaders(key),
-    }),
+  adminDeleteReference: (id: string) => request<{ ok: boolean }>(`/api/admin/references/${id}`, { method: 'DELETE' }),
 
   setSaved: (id: string, saved: boolean) =>
     request<{ entry: HistoryEntry }>(`/api/history/${id}`, { method: 'PUT', body: JSON.stringify({ saved }) }),

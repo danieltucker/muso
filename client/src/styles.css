@@ -2352,24 +2352,148 @@ mark.var-highlight-unknown {
   color: var(--faint);
 }
 
-.admin-user {
+/* Admin tabs */
+.admin-tabs {
+  display: flex;
+  gap: 2px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+.admin-tab {
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  padding: 8px 14px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.admin-tab:hover {
+  color: var(--text);
+}
+.admin-tab.active {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+  font-weight: 600;
+}
+.admin-tab-count {
+  margin-left: 6px;
+  font-size: 11px;
+  opacity: 0.6;
+}
+
+/* User cards (admin → Users) */
+.admin-user-card {
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  padding: 10px 12px;
+  margin-bottom: 10px;
+}
+.admin-user-card.banned {
+  border-color: var(--danger);
+}
+.admin-user-row {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--border);
 }
-.admin-user input {
-  flex: 1;
-  min-width: 140px;
+.admin-user-name {
+  font-weight: 600;
 }
-.admin-user-new {
+.admin-user-when {
+  margin-right: auto;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.admin-user-detail {
+  border-top: 1px solid var(--border);
   margin-top: 10px;
+  padding-top: 10px;
 }
-.admin-user-new input {
+.admin-user-activities {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+.admin-user-activities > div:last-child {
+  grid-column: 1 / -1;
+}
+@media (max-width: 959px) {
+  .admin-user-activities {
+    grid-template-columns: 1fr;
+  }
+}
+.admin-mini-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(68px, 1fr));
+  gap: 6px;
+}
+.admin-mini-tile {
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--panel-3);
+  cursor: zoom-in;
+  aspect-ratio: 1;
+}
+.admin-mini-tile img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.admin-mini-tile:hover {
+  border-color: var(--accent);
+}
+.admin-pw-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+  flex-wrap: wrap;
+}
+.admin-pw-row input {
   flex: 1;
-  min-width: 120px;
+  min-width: 180px;
+}
+
+/* Add-account form */
+.admin-form-card {
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  padding: 12px 14px;
+  margin-top: 14px;
+}
+.admin-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  align-items: end;
+}
+.admin-form-grid .field {
+  margin: 0;
+}
+.admin-form-submit {
+  display: flex;
+}
+
+/* Click-to-zoom reference thumbnail (admin) */
+.admin-ref-zoom {
+  padding: 0;
+  border: none;
+  background: none;
+  border-radius: 6px;
+  overflow: hidden;
+  cursor: zoom-in;
+  flex: none;
+  line-height: 0;
+}
+.admin-ref-zoom:hover {
+  outline: 2px solid var(--accent);
 }
 
 /* Activity & analytics */
@@ -2403,16 +2527,76 @@ mark.var-highlight-unknown {
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
-.admin-analytics-cols {
+/* Charts (admin overview) */
+.admin-chart-grid {
   display: grid;
-  grid-template-columns: 1.2fr 1fr;
-  gap: 18px;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 18px;
 }
 @media (max-width: 959px) {
-  .admin-analytics-cols {
+  .admin-chart-grid {
     grid-template-columns: 1fr;
   }
 }
+.chart {
+  margin: 0;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  padding: 10px 12px 8px;
+}
+.chart-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 6px;
+}
+.chart-peak {
+  opacity: 0.7;
+  text-transform: none;
+}
+.chart-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.chart-gridline {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+.chart-bar {
+  fill: var(--accent);
+}
+.chart-area {
+  fill: var(--accent);
+  opacity: 0.16;
+}
+.chart-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.chart-dot {
+  fill: var(--accent);
+}
+.chart-labels {
+  display: flex;
+  margin-top: 4px;
+}
+.chart-labels span {
+  flex: 1;
+  text-align: center;
+  font-size: 9px;
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
 .admin-userstat {
   display: flex;
   flex-wrap: wrap;
@@ -2427,32 +2611,22 @@ mark.var-highlight-unknown {
   color: var(--text);
   font-weight: 600;
 }
-.admin-days {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
+/* Share-of-spend bar inside each per-user stat row */
+.admin-cost-track {
+  align-self: center;
+  flex: 1;
+  min-width: 40px;
+  max-width: 110px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--panel-3);
+  overflow: hidden;
 }
-.admin-day {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 11.5px;
-  color: var(--muted);
-}
-.admin-day-date {
-  width: 42px;
-  flex: none;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-}
-.admin-day-bar {
-  height: 8px;
-  border-radius: 4px;
+.admin-cost-bar {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
   background: var(--accent);
-  min-width: 2px;
-}
-.admin-day-nums {
-  flex: none;
-  white-space: nowrap;
 }
 
 /* ── Toast ──────────────────────────────────────────────────────────────── */

@@ -137,6 +137,7 @@ export interface AdminUserStats {
   username: string;
   role: 'admin' | 'user';
   totpEnabled: boolean;
+  banned: boolean;
   lastLoginAt: string | null;
   generations: number;
   downloads: number;
@@ -159,7 +160,7 @@ export interface AdminAnalytics {
     totalCost: number;
     flagged: number;
     removedReferences: number;
-    bans: number;
+    bannedUsers: number;
   };
   users: AdminUserStats[];
   days: Array<{ date: string; generations: number; activeUsers: number }>;
@@ -170,20 +171,26 @@ export interface User {
   username: string;
   role: 'admin' | 'user';
   totpEnabled: boolean;
+  banned?: boolean;
   createdAt?: string | null;
   lastLoginAt?: string | null;
 }
 
-export interface IpLogEntry {
+/** Distinct IPs seen in one user's request log, with request counts. */
+export interface AdminUserIp {
   ip: string;
-  method: string;
-  path: string;
-  at: string;
+  count: number;
+  lastAt: string;
+}
+
+/** The admin drill-down for a single account: their images, references and IPs. */
+export interface AdminUserActivity {
+  history: HistoryEntry[];
+  references: ReferenceMeta[];
+  ips: AdminUserIp[];
 }
 
 export interface AdminState {
-  ips: IpLogEntry[];
-  bans: string[];
   categories: string[];
   references: ReferenceMeta[];
 }

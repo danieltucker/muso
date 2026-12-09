@@ -1,107 +1,59 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
 import { timeAgo } from '../lib/recents';
 import { thumbUrl } from '../lib/thumb';
-import type { AdminAnalytics, AdminState, Health, Notify, User } from '../types';
+import { AreaChart, BarsChart } from './AdminCharts';
+import ImageViewer from './ImageViewer';
+import type { AdminAnalytics, AdminState, AdminUserActivity, Notify, User } from '../types';
 
 interface Props {
-  health: Health | null;
   notify: Notify;
-  /** signed-in user — an admin-role session unlocks the panel without a key */
-  me: User | null;
+  /** The signed-in admin — the app only mounts this panel for the admin role. */
+  me: User;
 }
 
-const KEY_STORAGE = 'muso.adminKey';
+type AdminTabId = 'overview' | 'users' | 'references' | 'categories';
 
-export default function AdminPanel({ health, notify, me }: Props) {
-  const [key, setKey] = useState(() => {
-    try {
-      return localStorage.getItem(KEY_STORAGE) ?? '';
-    } catch {
-      return '';
-    }
-  });
-  const [unlocked, setUnlocked] = useState(false);
+export default function AdminPanel({ notify, me }: Props) {
+  const [tab, setTab] = useState<AdminTabId>('overview');
   const [state, setState] = useState<AdminState | null>(null);
   const [users, setUsers] = useState<User[]>([]);
   const [analytics, setAnalytics] = useState<AdminAnalytics | null>(null);
-  const [resetPw, setResetPw] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [newCategory, setNewCategory] = useState('');
   const [newUser, setNewUser] = useState<{ username: string; password: string; role: 'admin' | 'user' }>({
     username: '',
     password: '',
     role: 'user',
   });
-  const [busy, setBusy] = useState(false);
-  const [newCategory, setNewCategory] = useState('');
+  // One user expands at a time; their activity is fetched on expand.
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [activity, setActivity] = useState<Record<string, AdminUserActivity>>({});
+  const [activityLoading, setActivityLoading] = useState(false);
+  const [resetPw, setResetPw] = useState('');
+  // Click-to-zoom (references tab, per-user images) — full size, zoomable viewer.
+  const [zoom, setZoom] = useState<{ url: string; name: string; token?: string } | null>(null);
 
-  // Admin access: ADMIN_KEY (typed once, stored locally) or a signed-in admin.
-  const adminAllowed = Boolean(health?.adminEnabled) || me?.role === 'admin';
-
-  const load = useCallback(
-    async (k: string) => {
-      try {
-        const [s, u, a] = await Promise.all([api.adminState(k), api.adminUsers(k), api.adminAnalytics(k)]);
-        setState(s);
-        setUsers(u.users);
-        setAnalytics(a);
-        setUnlocked(true);
-      } catch (e) {
-        setUnlocked(false);
-        setState(null);
-        notify((e as Error).message, 'error');
-      }
-    },
-    [notify]
-  );
-
-  // An admin-role session unlocks the panel without any key.
-  useEffect(() => {
-    if (me?.role === 'admin') void load(key);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [me?.role]);
-
-  // Try a stored key exactly once when the server reports admin is enabled.
-  // Never while typing — that would fire a request (and a failed attempt) per
-  // keystroke. Unlocking only happens via the button or Enter.
-  const triedRef = useRef(false);
-  useEffect(() => {
-    if (!health?.adminEnabled || triedRef.current) return;
-    triedRef.current = true;
-    if (key) void load(key);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [health?.adminEnabled]);
-
-  function unlock() {
-    const k = key.trim();
-    if (!k) return;
+  const load = useCallback(async () => {
     try {
-      localStorage.setItem(KEY_STORAGE, k);
-    } catch {
-      // non-fatal
+      const [s, u, a] = await Promise.all([api.adminState(), api.adminUsers(), api.adminAnalytics()]);
+      setState(s);
+      setUsers(u.users);
+      setAnalytics(a);
+    } catch (e) {
+      notify((e as Error).message, 'error');
     }
-    void load(k);
-  }
+  }, [notify]);
 
-  function lock() {
-    if (me?.role === 'admin') {
-      notify('Admin access comes from your signed-in account');
-      return;
-    }
-    try {
-      localStorage.removeItem(KEY_STORAGE);
-    } catch {
-      // non-fatal
-    }
-    setKey('');
-    setUnlocked(false);
-    setState(null);
-  }
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   async function act(fn: () => Promise<unknown>) {
     setBusy(true);
     try {
       await fn();
-      await load(key);
+      await load();
     } catch (e) {
       notify((e as Error).message, 'error');
     } finally {
@@ -109,224 +61,76 @@ export default function AdminPanel({ health, notify, me }: Props) {
     }
   }
 
-  if (health && !adminAllowed) {
-    return (
-      <div className="admin">
-        <h2 className="admin-title">Admin</h2>
-        <p className="note">
-          The admin panel is disabled. Set <code>ADMIN_KEY</code> in the <code>.env</code> file (any long random
-          string), restart the server, and the panel will ask for that key — or sign in with an account that has the
-          admin role.
-        </p>
-      </div>
-    );
+  async function toggleExpand(u: User) {
+    if (expandedId === u.id) {
+      setExpandedId(null);
+      setResetPw('');
+      return;
+    }
+    setExpandedId(u.id);
+    setResetPw('');
+    if (activity[u.id]) return;
+    setActivityLoading(true);
+    try {
+      const a = await api.adminUserActivity(u.id);
+      setActivity((prev) => ({ ...prev, [u.id]: a }));
+    } catch (e) {
+      notify((e as Error).message, 'error');
+    } finally {
+      setActivityLoading(false);
+    }
   }
 
-  if (!unlocked && me?.role !== 'admin') {
-    return (
-      <div className="admin admin-login">
-        <h2 className="admin-title">Admin</h2>
-        <p className="note">Enter the admin key from your .env file (ADMIN_KEY), or sign in with an admin account.</p>
-        <div className="row">
-          <input
-            type="password"
-            value={key}
-            onChange={(e) => setKey(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && unlock()}
-            placeholder="Admin key"
-            autoComplete="off"
-          />
-          <button className="btn btn-primary" onClick={unlock} disabled={!key.trim()}>
-            Unlock
-          </button>
-        </div>
-      </div>
-    );
+  function banToggle(u: User) {
+    if (!u.banned && !window.confirm(`Ban ${u.username}? Their sessions end immediately and they cannot sign in until unbanned.`)) {
+      return;
+    }
+    void act(async () => {
+      await api.adminSetUserBanned(u.id, !u.banned);
+      notify(u.banned ? `${u.username} can sign in again` : `${u.username} banned — sessions ended`);
+    });
   }
+
+  function resetPassword(u: User) {
+    void act(async () => {
+      await api.adminResetPassword(u.id, resetPw);
+      setResetPw('');
+      notify(`Password reset for ${u.username} — their sessions were ended`);
+    });
+  }
+
+  const maxCost = analytics ? Math.max(0.0001, ...analytics.users.map((x) => x.cost)) : 1;
+
+  const tabButtons: { id: AdminTabId; label: string; count?: number }[] = [
+    { id: 'overview', label: 'Overview' },
+    { id: 'users', label: 'Users', count: users.length },
+    { id: 'references', label: 'References', count: state?.references.length },
+    { id: 'categories', label: 'Categories' },
+  ];
 
   return (
     <div className="admin">
       <div className="gallery-head">
         <h2 className="admin-title">Admin</h2>
-        <button className="btn btn-small btn-ghost" onClick={lock}>
-          Lock
-        </button>
       </div>
 
-      <section className="admin-section">
-        <h3 className="admin-heading">
-          Reference images {state ? `(${state.references.length})` : ''}
-        </h3>
-        <p className="note">
-          Every upload is attributed to the IP that sent it. Removing a reference from a prompt keeps its file here
-          (marked <em>removed</em>) — restore it, or delete it permanently.
-        </p>
-        {!state || state.references.length === 0 ? (
-          <p className="note">No reference images stored.</p>
-        ) : (
-          state.references.map((r) => (
-            <div className="admin-ref" key={r.id}>
-              <img className="admin-ref-thumb" src={thumbUrl(r.url, 'references')} alt="" loading="lazy" decoding="async" />
-              <div className="admin-ref-info">
-                <span className="admin-ref-token">{`@${r.token}`}</span>
-                <span className="admin-ref-name" title={r.name}>
-                  {r.name}
-                </span>
-                {r.description && <span className="admin-ref-desc">{r.description}</span>}
-              </div>
-              <span
-                className={`chip ${r.nsfw === true ? 'danger' : r.nsfw === false ? 'accent' : ''}`}
-                title={
-                  r.nsfw === true
-                    ? 'Flagged as adult content'
-                    : r.nsfw === false
-                      ? 'Screened — no adult content found'
-                      : 'Not screened yet'
-                }
-              >
-                {r.nsfw === true ? '⚠ NSFW' : r.nsfw === false ? 'clean' : 'unscreened'}
-              </span>
-              <span className="chip" title="Owning user">
-                {users.find((u) => u.id === r.userId)?.username ?? 'unowned'}
-              </span>
-              <span className="chip" title="IP that uploaded this reference">
-                {r.ip || 'no ip'}
-              </span>
-              {r.removed && (
-                <span className="chip danger" title={`Removed from prompts on ${r.removedAt ?? 'unknown date'} — file kept`}>
-                  removed
-                </span>
-              )}
-              {r.removed ? (
-                <button
-                  className="btn btn-small"
-                  disabled={busy}
-                  title="Put this reference back into prompts"
-                  onClick={() => act(() => api.adminRestoreReference(key, r.id))}
-                >
-                  Restore
-                </button>
-              ) : (
-                <button
-                  className="btn btn-small btn-ghost"
-                  disabled={busy}
-                  title="Screen this image again"
-                  onClick={() => act(() => api.adminScanReference(key, r.id))}
-                >
-                  Re-screen
-                </button>
-              )}
-              <button
-                className="btn btn-small btn-ghost btn-danger"
-                disabled={busy}
-                title="Delete this reference image permanently (file + thumbnails)"
-                onClick={() => {
-                  if (
-                    !window.confirm(
-                      `Permanently delete reference “${r.name}”? The file is removed from the server and prompts using @${r.token} stop resolving.`
-                    )
-                  )
-                    return;
-                  void act(() => api.adminDeleteReference(key, r.id));
-                }}
-              >
-                ✕
-              </button>
-            </div>
-          ))
-        )}
-      </section>
-
-      <section className="admin-section">
-        <h3 className="admin-heading">Users ({users.length})</h3>
-        <p className="note">
-          Each account owns its prompts, variables, library and reference images. Resetting a password ends that
-          user's sessions immediately.
-        </p>
-        {users.map((u) => (
-          <div className="admin-user" key={u.id}>
-            <span className={`chip ${u.role === 'admin' ? 'accent' : ''}`}>{u.role}</span>
-            <span className="admin-ref-name" title={u.username}>
-              {u.username}
-            </span>
-            {u.totpEnabled && (
-              <span className="chip" title="Two-factor authentication is on">
-                2FA
-              </span>
-            )}
-            <span className="admin-ip-when">
-              {u.lastLoginAt ? `last login ${timeAgo(u.lastLoginAt)}` : 'never signed in'}
-            </span>
-            <input
-              type="password"
-              value={resetPw[u.id] ?? ''}
-              onChange={(e) => setResetPw((p) => ({ ...p, [u.id]: e.target.value }))}
-              placeholder="New password (8+)"
-              autoComplete="new-password"
-              aria-label={`New password for ${u.username}`}
-            />
-            <button
-              className="btn btn-small btn-ghost"
-              disabled={busy || (resetPw[u.id] ?? '').length < 8}
-              title={`Reset ${u.username}'s password and end their sessions`}
-              onClick={() =>
-                act(async () => {
-                  await api.adminResetPassword(key, u.id, resetPw[u.id]);
-                  setResetPw((p) => ({ ...p, [u.id]: '' }));
-                  notify(`Password reset for ${u.username} — their sessions were ended`);
-                })
-              }
-            >
-              Reset password
-            </button>
-          </div>
-        ))}
-        <div className="row admin-user-new">
-          <input
-            value={newUser.username}
-            onChange={(e) => setNewUser((n) => ({ ...n, username: e.target.value }))}
-            placeholder="New username"
-            aria-label="New username"
-          />
-          <input
-            type="password"
-            value={newUser.password}
-            onChange={(e) => setNewUser((n) => ({ ...n, password: e.target.value }))}
-            placeholder="Password (8+)"
-            autoComplete="new-password"
-            aria-label="New user password"
-          />
-          <select
-            value={newUser.role}
-            onChange={(e) => setNewUser((n) => ({ ...n, role: e.target.value as 'admin' | 'user' }))}
-            aria-label="New user role"
-          >
-            <option value="user">user</option>
-            <option value="admin">admin</option>
-          </select>
+      <div className="admin-tabs" role="tablist" aria-label="Admin sections">
+        {tabButtons.map((t) => (
           <button
-            className="btn btn-small"
-            disabled={busy || newUser.username.trim().length < 3 || newUser.password.length < 8}
-            onClick={() =>
-              act(async () => {
-                await api.adminCreateUser(key, {
-                  username: newUser.username.trim(),
-                  password: newUser.password,
-                  role: newUser.role,
-                });
-                setNewUser({ username: '', password: '', role: 'user' });
-                notify('User created');
-              })
-            }
+            key={t.id}
+            role="tab"
+            aria-selected={tab === t.id}
+            className={`admin-tab ${tab === t.id ? 'active' : ''}`}
+            onClick={() => setTab(t.id)}
           >
-            Add user
+            {t.label}
+            {typeof t.count === 'number' && <span className="admin-tab-count">{t.count}</span>}
           </button>
-        </div>
-      </section>
+        ))}
+      </div>
 
-      {analytics && (
+      {tab === 'overview' && analytics && (
         <section className="admin-section">
-          <h3 className="admin-heading">Activity &amp; analytics</h3>
           <div className="admin-cards">
             <div className="admin-card">
               <span className="admin-card-value">{analytics.totals.users}</span>
@@ -361,159 +165,396 @@ export default function AdminPanel({ health, notify, me }: Props) {
               <span className="admin-card-label">removed refs</span>
             </div>
             <div className="admin-card">
-              <span className="admin-card-value">{analytics.totals.bans}</span>
-              <span className="admin-card-label">banned IPs</span>
+              <span className="admin-card-value">{analytics.totals.bannedUsers}</span>
+              <span className="admin-card-label">banned users</span>
             </div>
           </div>
 
-          <div className="admin-analytics-cols">
-            <div>
-              <h4 className="admin-subheading">Per user</h4>
-              {analytics.users.map((u) => (
-                <div className="admin-userstat" key={u.id}>
-                  <span className="admin-ref-name">{u.username}</span>
-                  <span>{u.generations} gen</span>
-                  <span>${u.cost.toFixed(2)}</span>
-                  <span>{u.downloads} dl</span>
-                  <span>{u.opens} opens</span>
-                  <span>{u.likes} likes</span>
-                  <span>
-                    {u.references} refs{u.removedReferences > 0 && ` (${u.removedReferences} removed)`}
-                    {u.flaggedReferences > 0 && ` · ${u.flaggedReferences} flagged`}
-                  </span>
-                  <span>{u.prompts} prompts</span>
-                </div>
-              ))}
+          <div className="admin-chart-grid">
+            <BarsChart
+              title="Generations — last 14 days"
+              data={analytics.days.map((d) => ({ label: d.date.slice(5), value: d.generations }))}
+            />
+            <AreaChart
+              title="Daily active users — last 14 days"
+              data={analytics.days.map((d) => ({ label: d.date.slice(5), value: d.activeUsers }))}
+            />
+          </div>
+
+          <h3 className="admin-subheading">Per user</h3>
+          {analytics.users.map((u) => (
+            <div className="admin-userstat" key={u.id}>
+              <span className="admin-ref-name">{u.username}</span>
+              <span>{u.generations} gen</span>
+              <span
+                className="admin-cost-track"
+                title={`$${u.cost.toFixed(2)} spent — bar shows the share of the biggest spender`}
+              >
+                <span
+                  className="admin-cost-bar"
+                  style={{ width: `${Math.max(2, Math.round((u.cost / maxCost) * 100))}%` }}
+                />
+              </span>
+              <span>${u.cost.toFixed(2)}</span>
+              <span>{u.downloads} dl</span>
+              <span>{u.opens} opens</span>
+              <span>{u.likes} likes</span>
+              <span>
+                {u.references} refs{u.removedReferences > 0 && ` (${u.removedReferences} removed)`}
+                {u.flaggedReferences > 0 && ` · ${u.flaggedReferences} flagged`}
+              </span>
+              <span>{u.prompts} prompts</span>
             </div>
-            <div>
-              <h4 className="admin-subheading">Last 14 days</h4>
-              <div className="admin-days">
-                {analytics.days
-                  .slice()
-                  .reverse()
-                  .map((d) => {
-                    const max = Math.max(1, ...analytics.days.map((x) => x.generations));
-                    return (
-                      <div className="admin-day" key={d.date}>
-                        <span className="admin-day-date">{d.date.slice(5)}</span>
-                        <span className="admin-day-bar" style={{ width: `${Math.round((d.generations / max) * 100)}%` }} />
-                        <span className="admin-day-nums">
-                          {d.generations} gen · {d.activeUsers} active
-                        </span>
-                      </div>
-                    );
-                  })}
+          ))}
+        </section>
+      )}
+
+      {tab === 'users' && (
+        <section className="admin-section">
+          <h3 className="admin-heading">Users ({users.length})</h3>
+          <p className="note">
+            Each account owns its prompts, variables, library and reference images. Expanding a user shows what they
+            have done: generated images, reference uploads and the IP addresses they signed in from.
+          </p>
+          {users.map((u) => {
+            const expanded = expandedId === u.id;
+            const act = activity[u.id];
+            return (
+              <div className={`admin-user-card ${u.banned ? 'banned' : ''}`} key={u.id}>
+                <div className="admin-user-row">
+                  <span className="account-pill-avatar" aria-hidden="true">
+                    {u.username.slice(0, 1).toUpperCase()}
+                  </span>
+                  <span className="admin-user-name">{u.username}</span>
+                  <span className={`chip ${u.role === 'admin' ? 'accent' : ''}`}>{u.role}</span>
+                  {u.totpEnabled && (
+                    <span className="chip" title="Two-factor authentication is on">
+                      2FA
+                    </span>
+                  )}
+                  {u.banned && (
+                    <span className="chip danger" title="Banned — cannot sign in">
+                      banned
+                    </span>
+                  )}
+                  <span className="admin-user-when">
+                    {u.lastLoginAt ? `last login ${timeAgo(u.lastLoginAt)}` : 'never signed in'}
+                  </span>
+                  <button
+                    className={`btn btn-small ${u.banned ? '' : 'btn-ghost btn-danger'}`}
+                    disabled={busy || u.id === me.id}
+                    title={u.id === me.id ? 'You cannot ban your own account' : u.banned ? `Unban ${u.username}` : `Ban ${u.username}`}
+                    onClick={() => banToggle(u)}
+                  >
+                    {u.banned ? 'Unban' : 'Ban'}
+                  </button>
+                  <button
+                    className="btn btn-small btn-ghost"
+                    aria-expanded={expanded}
+                    onClick={() => void toggleExpand(u)}
+                  >
+                    {expanded ? 'Hide activity' : 'Activity'}
+                  </button>
+                </div>
+
+                {expanded && (
+                  <div className="admin-user-detail">
+                    {activityLoading && !act && <p className="note">Loading activity…</p>}
+                    {act && (
+                      <>
+                        <div className="admin-user-activities">
+                          <div>
+                            <h4 className="admin-subheading">Generated images ({act.history.length})</h4>
+                            {act.history.length === 0 ? (
+                              <p className="note">Nothing generated yet.</p>
+                            ) : (
+                              <div className="admin-mini-grid">
+                                {act.history.map((h) =>
+                                  h.images[0] ? (
+                                    <button
+                                      key={h.id}
+                                      className="admin-mini-tile"
+                                      title={`${h.prompt.slice(0, 160)} — click to zoom`}
+                                      onClick={() => setZoom({ url: h.images[0].url, name: h.prompt.slice(0, 60) })}
+                                    >
+                                      <img
+                                        src={thumbUrl(h.images[0].url, 'generated')}
+                                        alt=""
+                                        loading="lazy"
+                                        decoding="async"
+                                      />
+                                    </button>
+                                  ) : null
+                                )}
+                              </div>
+                            )}
+                          </div>
+                          <div>
+                            <h4 className="admin-subheading">Reference images ({act.references.length})</h4>
+                            {act.references.length === 0 ? (
+                              <p className="note">No reference uploads.</p>
+                            ) : (
+                              <div className="admin-mini-grid">
+                                {act.references.map((r) => (
+                                  <button
+                                    key={r.id}
+                                    className="admin-mini-tile"
+                                    title={`${r.name} (@${r.token}) — click to zoom`}
+                                    onClick={() => setZoom({ url: r.url, name: r.name, token: r.token })}
+                                  >
+                                    <img src={thumbUrl(r.url, 'references')} alt="" loading="lazy" decoding="async" />
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                          <div>
+                            <h4 className="admin-subheading">IP addresses ({act.ips.length})</h4>
+                            {act.ips.length === 0 ? (
+                              <p className="note">No requests logged for this user yet.</p>
+                            ) : (
+                              <div className="admin-iplist">
+                                {act.ips.map((e) => (
+                                  <div className="admin-ip" key={e.ip}>
+                                    <code>{e.ip}</code>
+                                    <span className="admin-ip-what">
+                                      {e.count} request{e.count === 1 ? '' : 's'}
+                                    </span>
+                                    <span className="admin-ip-when">last seen {timeAgo(e.lastAt)}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                        <div className="admin-pw-row">
+                          <input
+                            type="password"
+                            value={resetPw}
+                            onChange={(e) => setResetPw(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' && resetPw.length >= 8) resetPassword(u);
+                            }}
+                            placeholder={`New password for ${u.username} (8+)`}
+                            autoComplete="new-password"
+                            aria-label={`New password for ${u.username}`}
+                          />
+                          <button
+                            className="btn btn-small btn-ghost"
+                            disabled={busy || resetPw.length < 8}
+                            title={`Reset ${u.username}'s password and end their sessions`}
+                            onClick={() => resetPassword(u)}
+                          >
+                            Reset password
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+
+          <div className="admin-form-card">
+            <h4 className="admin-subheading">Add an account</h4>
+            <div className="admin-form-grid">
+              <label className="field">
+                <span className="field-label">Username</span>
+                <input
+                  value={newUser.username}
+                  onChange={(e) => setNewUser((n) => ({ ...n, username: e.target.value }))}
+                  placeholder="3–32 letters, numbers, - or _"
+                  autoComplete="off"
+                />
+              </label>
+              <label className="field">
+                <span className="field-label">Password</span>
+                <input
+                  type="password"
+                  value={newUser.password}
+                  onChange={(e) => setNewUser((n) => ({ ...n, password: e.target.value }))}
+                  placeholder="At least 8 characters"
+                  autoComplete="new-password"
+                />
+              </label>
+              <label className="field">
+                <span className="field-label">Role</span>
+                <select
+                  value={newUser.role}
+                  onChange={(e) => setNewUser((n) => ({ ...n, role: e.target.value as 'admin' | 'user' }))}
+                >
+                  <option value="user">user</option>
+                  <option value="admin">admin</option>
+                </select>
+              </label>
+              <div className="admin-form-submit">
+                <button
+                  className="btn btn-primary"
+                  disabled={busy || newUser.username.trim().length < 3 || newUser.password.length < 8}
+                  onClick={() =>
+                    void act(async () => {
+                      await api.adminCreateUser({
+                        username: newUser.username.trim(),
+                        password: newUser.password,
+                        role: newUser.role,
+                      });
+                      setNewUser({ username: '', password: '', role: 'user' });
+                      notify('User created');
+                    })
+                  }
+                >
+                  Create account
+                </button>
               </div>
             </div>
           </div>
         </section>
       )}
 
-      <section className="admin-section">
-        <h3 className="admin-heading">Categories</h3>
-        <p className="note">
-          The assistant model must file every image into one of these. Changes apply to new tagging immediately.
-        </p>
-        <div className="lib-tags" style={{ marginBottom: 10 }}>
-          {(state?.categories ?? []).map((c) => (
-            <span className="chip accent" key={c}>
-              {c}
-              <button
-                title={`Remove ${c}`}
-                disabled={busy || (state?.categories.length ?? 0) <= 1}
-                onClick={() =>
-                  act(() =>
-                    api.adminCategories(
-                      key,
-                      (state?.categories ?? []).filter((x) => x !== c)
-                    )
-                  )
-                }
-              >
-                ✕
-              </button>
-            </span>
-          ))}
-        </div>
-        <div className="row">
-          <input
-            type="text"
-            value={newCategory}
-            onChange={(e) => setNewCategory(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && newCategory.trim()) {
-                void act(() => api.adminCategories(key, [...(state?.categories ?? []), newCategory.trim()]));
-                setNewCategory('');
-              }
-            }}
-            placeholder="New category…"
-          />
-          <button
-            className="btn btn-small"
-            disabled={busy || !newCategory.trim()}
-            onClick={() => {
-              void act(() => api.adminCategories(key, [...(state?.categories ?? []), newCategory.trim()]));
-              setNewCategory('');
-            }}
-          >
-            Add
-          </button>
-        </div>
-      </section>
-
-      <section className="admin-section">
-        <h3 className="admin-heading">IP log &amp; bans</h3>
-        <p className="note">
-          Recent API requests from this server. Banned addresses are rejected immediately (403). Note: if you put
-          Musō behind a reverse proxy, the logged address is the proxy’s — use the real client IP forwarding there.
-        </p>
-        {state && state.bans.length > 0 && (
-          <div className="lib-tags" style={{ marginBottom: 10 }}>
-            {state.bans.map((ip) => (
-              <span className="chip danger" key={ip}>
-                {ip}
+      {tab === 'references' && (
+        <section className="admin-section">
+          <h3 className="admin-heading">Reference images ({state?.references.length ?? 0})</h3>
+          <p className="note">
+            Every upload is attributed to its owner. Removing a reference from a prompt keeps its file here (marked{' '}
+            <em>removed</em>) — restore it, or delete it permanently. Click a thumbnail to zoom.
+          </p>
+          {!state || state.references.length === 0 ? (
+            <p className="note">No reference images stored.</p>
+          ) : (
+            state.references.map((r) => (
+              <div className="admin-ref" key={r.id}>
                 <button
-                  title="Unban"
+                  className="admin-ref-zoom"
+                  title={`Zoom ${r.name}`}
+                  aria-label={`Zoom ${r.name}`}
+                  onClick={() => setZoom({ url: r.url, name: r.name, token: r.token })}
+                >
+                  <img className="admin-ref-thumb" src={thumbUrl(r.url, 'references')} alt="" loading="lazy" decoding="async" />
+                </button>
+                <div className="admin-ref-info">
+                  <span className="admin-ref-token">{`@${r.token}`}</span>
+                  <span className="admin-ref-name" title={r.name}>
+                    {r.name}
+                  </span>
+                  {r.description && <span className="admin-ref-desc">{r.description}</span>}
+                </div>
+                <span
+                  className={`chip ${r.nsfw === true ? 'danger' : r.nsfw === false ? 'accent' : ''}`}
+                  title={
+                    r.nsfw === true
+                      ? 'Flagged as adult content'
+                      : r.nsfw === false
+                        ? 'Screened — no adult content found'
+                        : 'Not screened yet'
+                  }
+                >
+                  {r.nsfw === true ? '⚠ NSFW' : r.nsfw === false ? 'clean' : 'unscreened'}
+                </span>
+                <span className="chip" title="Owning user">
+                  {users.find((u) => u.id === r.userId)?.username ?? 'unowned'}
+                </span>
+                <span className="chip" title="IP that uploaded this reference">
+                  {r.ip || 'no ip'}
+                </span>
+                {r.removed && (
+                  <span className="chip danger" title={`Removed from prompts on ${r.removedAt ?? 'unknown date'} — file kept`}>
+                    removed
+                  </span>
+                )}
+                {r.removed ? (
+                  <button
+                    className="btn btn-small"
+                    disabled={busy}
+                    title="Put this reference back into prompts"
+                    onClick={() => act(() => api.adminRestoreReference(r.id))}
+                  >
+                    Restore
+                  </button>
+                ) : (
+                  <button
+                    className="btn btn-small btn-ghost"
+                    disabled={busy}
+                    title="Screen this image again"
+                    onClick={() => act(() => api.adminScanReference(r.id))}
+                  >
+                    Re-screen
+                  </button>
+                )}
+                <button
+                  className="btn btn-small btn-ghost btn-danger"
                   disabled={busy}
-                  onClick={() => act(() => api.adminUnban(key, ip))}
+                  title="Delete this reference image permanently (file + thumbnails)"
+                  onClick={() => {
+                    if (
+                      !window.confirm(
+                        `Permanently delete reference “${r.name}”? The file is removed from the server and prompts using @${r.token} stop resolving.`
+                      )
+                    )
+                      return;
+                    void act(() => api.adminDeleteReference(r.id));
+                  }}
+                >
+                  ✕
+                </button>
+              </div>
+            ))
+          )}
+        </section>
+      )}
+
+      {tab === 'categories' && (
+        <section className="admin-section">
+          <h3 className="admin-heading">Categories</h3>
+          <p className="note">
+            The assistant model must file every image into one of these. Changes apply to new tagging immediately.
+          </p>
+          <div className="lib-tags" style={{ marginBottom: 10 }}>
+            {(state?.categories ?? []).map((c) => (
+              <span className="chip accent" key={c}>
+                {c}
+                <button
+                  title={`Remove ${c}`}
+                  disabled={busy || (state?.categories.length ?? 0) <= 1}
+                  onClick={() =>
+                    void act(() =>
+                      api.adminCategories((state?.categories ?? []).filter((x) => x !== c))
+                    )
+                  }
                 >
                   ✕
                 </button>
               </span>
             ))}
           </div>
-        )}
-        {state && state.ips.length === 0 ? (
-          <p className="note">No requests logged yet.</p>
-        ) : (
-          <div className="admin-iplist">
-            {(state?.ips ?? []).map((entry, i) => (
-              <div className="admin-ip" key={`${entry.at}-${i}`}>
-                <code>{entry.ip}</code>
-                <span className="admin-ip-what">
-                  {entry.method} {entry.path}
-                </span>
-                <span className="admin-ip-when">{timeAgo(entry.at)}</span>
-                {!state?.bans.includes(entry.ip) && (
-                  <button
-                    className="btn btn-small btn-ghost btn-danger"
-                    disabled={busy}
-                    title="Ban this IP"
-                    onClick={() => act(() => api.adminBan(key, entry.ip))}
-                  >
-                    Ban
-                  </button>
-                )}
-              </div>
-            ))}
+          <div className="row">
+            <input
+              type="text"
+              value={newCategory}
+              onChange={(e) => setNewCategory(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && newCategory.trim()) {
+                  void act(() => api.adminCategories([...(state?.categories ?? []), newCategory.trim()]));
+                  setNewCategory('');
+                }
+              }}
+              placeholder="New category…"
+            />
+            <button
+              className="btn btn-small"
+              disabled={busy || !newCategory.trim()}
+              onClick={() => {
+                void act(() => api.adminCategories([...(state?.categories ?? []), newCategory.trim()]));
+                setNewCategory('');
+              }}
+            >
+              Add
+            </button>
           </div>
-        )}
-        {state && state.ips.length > 0 && (
-          <button className="btn btn-small btn-ghost" disabled={busy} onClick={() => act(() => api.adminClearIps(key))}>
-            Clear log
-          </button>
-        )}
-      </section>
+        </section>
+      )}
+
+      {zoom && <ImageViewer image={zoom} onClose={() => setZoom(null)} />}
     </div>
   );
 }
