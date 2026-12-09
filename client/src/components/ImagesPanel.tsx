@@ -54,6 +54,10 @@ export default function ImagesPanel({ images, onImagesChange, notify, onUseCurre
         notify(`Skipped ${file.name} — not an image`, 'error');
         continue;
       }
+      if (!/^image\/(png|jpeg|webp)$/.test(file.type)) {
+        notify(`Skipped ${file.name} — only PNG, JPEG or WebP can be uploaded`, 'error');
+        continue;
+      }
       try {
         const processed = await processImageFile(file, taken);
         taken.push(processed.token);

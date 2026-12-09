@@ -396,8 +396,20 @@ export const store = {
   },
 
   addReference({ name, mime, data, ip, userId }) {
-    if (!/^image\/[a-z+.-]+$/i.test(String(mime || ''))) {
-      throw new Error('Reference must be an image.');
+    // Raster allowlist: SVG (and other exotic image/*) would land on disk and
+    // then be decoded by sharp/librsvg — a known attack surface — and SVGs can
+    // carry script. Only the three raster formats the UI actually handles.
+    const type = String(mime || '');
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(type)) {
+      throw new Error('Only PNG, JPEG or WebP images can be uploaded.');
+    }
+    const buf = Buffer.from(String(data), 'base64');
+    // Decompression-bomb guard: check declared pixel size from the header
+    // (cheap, no decode) so a tiny compressed file claiming enormous
+    // dimensions can't OOM the server on the first thumbnail decode.
+    const dims = parseDimensions(buf, type);
+    if (dims && (dims.width > 16384 || dims.height > 16384 || dims.width * dims.height > 64_000_000)) {
+      throw new Error('That image is too large in pixels — export a smaller version.');
     }
     const manifest = this.rawReferences();
     const taken = new Set(manifest.map((r) => r.token));
@@ -410,9 +422,9 @@ export const store = {
     let i = 2;
     while (taken.has(token)) token = `${base}-${i++}`;
 
-    const ext = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' }[mime] || 'png';
+    const ext = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' }[type];
     const file = `${token}-${crypto.randomUUID().slice(0, 8)}.${ext}`;
-    fs.writeFileSync(path.join(REFERENCES_DIR, file), Buffer.from(String(data), 'base64'));
+    fs.writeFileSync(path.join(REFERENCES_DIR, file), buf);
 
     const entry = {
       id: crypto.randomUUID(),

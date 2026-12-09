@@ -39,7 +39,9 @@ Built to be used on your desktop **and your phone** from the same Wi-Fi network.
   right in the prompt tab; large phone photos are downscaled automatically.
   Reference images are **stored on the server**, so their `{{tokens}}` keep
   working across refreshes and restarts — old prompts that mention an image
-  still find it. The image on the stage can be re-used as a reference with one
+  still find it. Uploads are restricted to PNG/JPEG/WebP rasters with sane
+  pixel dimensions (bomb guard) and the 14-image cap is enforced server-side.
+  The image on the stage can be re-used as a reference with one
   click (**Use current image**, in this section). Removing a reference from the prompt only **hides** it: the file
   stays on the server, attributed to the IP that uploaded it, and the Admin
   panel can restore it or delete it permanently.

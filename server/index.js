@@ -292,11 +292,12 @@ function creditGuard(limitPerMin) {
   };
 }
 
+// Raster-only: generated files never land on disk as .svg (a served SVG can
+// carry script from our origin); anything unexpected falls back to png.
 const EXT_BY_MIME = {
   'image/png': 'png',
   'image/jpeg': 'jpg',
   'image/webp': 'webp',
-  'image/svg+xml': 'svg',
 };
 
 // ── Meta ────────────────────────────────────────────────────────────────────
@@ -885,6 +886,10 @@ app.post(
   wrap(async (req, res) => {
     const { name, mime, data } = req.body || {};
     if (!data || typeof data !== 'string') throw new ApiError(400, 'No image data provided.');
+    // The 14-image limit is enforced server-side too (the client enforces it
+    // in the UI; a scripted client must not be able to fill the disk).
+    const active = store.listReferences().filter((r) => !req.user || r.userId === req.user.id).length;
+    if (active >= 14) throw new ApiError(400, 'The limit is 14 reference images.');
     let reference;
     try {
       // Record who uploaded it — attribution for a shared/hosted instance.
