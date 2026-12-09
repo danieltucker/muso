@@ -828,6 +828,9 @@ export default function ImagesLibrary({
 
       {lightboxEntry && lightboxEntry.images[0] && (
         <div className="lightbox" onClick={() => setLightbox(null)}>
+          <button className="lightbox-close" onClick={() => setLightbox(null)} aria-label="Close" title="Close (Esc)">
+            ✕
+          </button>
           <div className="lightbox-inner" onClick={(e) => e.stopPropagation()}>
             <img src={lightboxEntry.images[0].url} alt="" />
             {lightboxEntry.nsfw && (
@@ -977,7 +980,7 @@ export default function ImagesLibrary({
                     title={
                       mobileVariantOf(lightboxEntry)
                         ? 'Open the mobile variant of this image'
-                        : 'Center-crop this image to a 9:16 phone shape (free)'
+                        : 'Generate a portrait 9:16 version using this image and prompt as references (spends credits)'
                     }
                     onClick={() => {
                       const v = mobileVariantOf(lightboxEntry);
@@ -992,9 +995,15 @@ export default function ImagesLibrary({
                         : '📱 Make mobile variant'}
                   </button>
                 )}
-                <button className="btn btn-small btn-ghost" onClick={() => setLightbox(null)}>
-                  Close
-                </button>
+                {canDelete(lightboxEntry) && (
+                  <button
+                    className="btn btn-small btn-ghost btn-danger"
+                    onClick={() => onDelete(lightboxEntry.id)}
+                    title="Delete this image permanently"
+                  >
+                    Delete
+                  </button>
+                )}
               </div>
             </div>
           </div>

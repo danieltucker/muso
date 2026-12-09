@@ -21,6 +21,7 @@ import {
   classifyImage,
   screenReference,
 } from './lib/openrouter.js';
+import { parseDimensions } from './lib/imagedims.js';
 import {
   hashPassword,
   verifyPassword,
@@ -737,11 +738,14 @@ function mobileVariantOf(history, id) {
   return history.find((e) => e.variantOf === id && isPhoneShaped(e)) ?? null;
 }
 
-/** Make a phone-shaped variant of a generation: center-crop to 9:16 with
-    sharp — free and instant, no OpenRouter credits. One variant per entry. */
+/** Make a phone-shaped variant of a generation: the source image and its
+    prompt go back to OpenRouter as references and the model re-renders a
+    portrait (9:16, 2K) version — a better take, not the same crop. Costs
+    credits like any generation; one variant per entry. */
 app.post(
   '/api/history/:id/variant',
   requireAuth,
+  creditGuard(30),
   wrap(async (req, res) => {
     const source = store.listHistory().find((h) => h.id === req.params.id);
     if (!source) throw new ApiError(404, 'History entry not found.');
@@ -750,32 +754,35 @@ app.post(
       throw new ApiError(409, 'This image already has a mobile variant.');
     }
     const src = source.images?.[0];
-    if (!src?.width || !src?.height) throw new ApiError(400, 'The source image has no dimensions to crop from.');
+    if (!src?.width || !src?.height) throw new ApiError(400, 'The source image has no dimensions yet.');
     const target = 9 / 16;
     if (src.width / src.height <= target) {
       throw new ApiError(400, 'This image is already phone-shaped.');
     }
-    const cropW = Math.round(src.height * target);
-    const left = Math.round((src.width - cropW) / 2);
-    const file = `${Date.now()}-${crypto.randomUUID().slice(0, 8)}.png`;
-    const buf = fs.readFileSync(path.join(GENERATED_DIR, path.basename(src.file)));
-    try {
-      await sharp(buf)
-        .extract({ left, top: 0, width: cropW, height: src.height })
-        .png()
-        .toFile(path.join(GENERATED_DIR, file));
-    } catch {
-      throw new ApiError(502, 'Could not build the mobile variant.');
+    const srcBuf = fs.readFileSync(path.join(GENERATED_DIR, path.basename(src.file)));
+    const result = await generateImages({
+      prompt: source.prompt,
+      images: [{ mime: src.mime || 'image/png', data: srcBuf.toString('base64') }],
+      params: { ...source.params, aspectRatio: '9:16', resolution: '2K' },
+    });
+    if (!result.images.length) {
+      throw new ApiError(502, 'OpenRouter returned no images for the mobile variant.');
     }
+    const img = result.images[0];
+    const ext = EXT_BY_MIME[img.mime] || 'png';
+    const file = `${Date.now()}-${crypto.randomUUID().slice(0, 8)}.${ext}`;
+    const buf = Buffer.from(img.data, 'base64');
+    fs.writeFileSync(path.join(GENERATED_DIR, file), buf);
+    const dims = parseDimensions(buf, img.mime);
     const entry = {
       id: crypto.randomUUID(),
       createdAt: new Date().toISOString(),
-      model: source.model,
+      model: openRouterConfig().imageModel,
       prompt: source.prompt,
       template: source.template || '',
-      params: { ...source.params, aspectRatio: '9:16' },
-      images: [{ file, url: `/generated/${file}`, mime: 'image/png' }],
-      cost: null,
+      params: { ...source.params, aspectRatio: '9:16', resolution: '2K' },
+      images: [{ file, url: `/generated/${file}`, mime: img.mime, width: dims?.width ?? null, height: dims?.height ?? null }],
+      cost: result.cost,
       userId: req.user?.id || null,
       variantOf: source.id,
     };
