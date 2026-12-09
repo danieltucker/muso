@@ -58,13 +58,36 @@ app.use(['/api/references', '/api/generate', '/api/assistant'], BIG_JSON);
 app.use(['/api/classify', '/api/designer/conversations'], MEDIUM_JSON);
 app.use(express.json({ limit: '96kb' }));
 
-// Basic hardening headers (no CSP: the app uses inline style attributes).
+// Basic hardening headers. The CSP is strict on scripts (the built client has
+// no inline scripts) but allows inline styles, which React's style props need.
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'same-origin');
+  res.setHeader(
+    'Content-Security-Policy',
+    [
+      "default-src 'self'",
+      "script-src 'self'",
+      "style-src 'self' 'unsafe-inline'",
+      "img-src 'self' data: blob:",
+      "font-src 'self'",
+      "connect-src 'self'",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "form-action 'self'",
+      "frame-ancestors 'none'",
+    ].join('; ')
+  );
   next();
 });
+
+/** Spend data is admin-only intel: strip cost from every non-admin response. */
+function redactCost(entry, req) {
+  if (!entry || req.user?.role === 'admin') return entry;
+  const { cost: _cost, ...rest } = entry;
+  return rest;
+}
 
 // ── Request logging ─────────────────────────────────────────────────────────
 
@@ -465,7 +488,7 @@ app.post(
     };
     store.addHistory(entry);
 
-    res.json({ entry });
+    res.json({ entry: redactCost(entry, req) });
   })
 );
 
@@ -536,13 +559,16 @@ app.get('/api/history', (req, res) => {
   const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 100));
   const offset = Math.max(0, Number(req.query.offset) || 0);
   const all = store.listHistory();
-  res.json({ history: all.slice(offset, offset + limit), total: all.length });
+  res.json({
+    history: all.slice(offset, offset + limit).map((h) => redactCost(h, req)),
+    total: all.length,
+  });
 });
 
 app.get('/api/history/:id', (req, res) => {
   const entry = historyEntry(req, req.params.id);
   if (!entry) throw new ApiError(404, 'History entry not found.');
-  res.json({ entry });
+  res.json({ entry: redactCost(entry, req) });
 });
 
 // The only field written through this route is the shared ★ Saved flag;
@@ -551,7 +577,7 @@ app.put('/api/history/:id', requireAuth, (req, res) => {
   if (!historyEntry(req, req.params.id)) throw new ApiError(404, 'History entry not found.');
   const entry = store.updateHistory(req.params.id, { saved: Boolean(req.body?.saved) });
   if (!entry) throw new ApiError(404, 'History entry not found.');
-  res.json({ entry });
+  res.json({ entry: redactCost(entry, req) });
 });
 
 // View/download/click analytics also count signed-out visitors — the public
@@ -560,14 +586,14 @@ app.post('/api/history/:id/event', (req, res) => {
   if (!historyEntry(req, req.params.id)) throw new ApiError(404, 'History entry not found.');
   const entry = store.recordEvent(req.params.id, String(req.body?.event || ''));
   if (!entry) throw new ApiError(404, 'History entry not found.');
-  res.json({ entry });
+  res.json({ entry: redactCost(entry, req) });
 });
 
 app.post('/api/history/:id/vote', requireAuth, (req, res) => {
   if (!historyEntry(req, req.params.id)) throw new ApiError(404, 'History entry not found.');
   const entry = store.setVote(req.params.id, req.body?.vote ?? null);
   if (!entry) throw new ApiError(404, 'History entry not found.');
-  res.json({ entry });
+  res.json({ entry: redactCost(entry, req) });
 });
 
 app.delete('/api/history/:id', requireAuth, (req, res) => {
@@ -635,7 +661,7 @@ app.post(
       categories: store.getConfig().categories,
     });
     const updated = store.updateHistory(entryId, result);
-    res.json({ entry: updated });
+    res.json({ entry: redactCost(updated, req) });
   })
 );
 

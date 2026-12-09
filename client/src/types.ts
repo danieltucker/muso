@@ -67,7 +67,8 @@ export interface HistoryEntry {
   template?: string;
   params: GenParams;
   images: HistoryFile[];
-  cost: number | null;
+  /** spend per generation — only admins ever receive it */
+  cost?: number | null;
   saved: boolean;
   /** added automatically by the assistant model after generation */
   tags: string[];
