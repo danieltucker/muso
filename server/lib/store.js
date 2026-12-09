@@ -185,7 +185,12 @@ function readJSON(file, fallback) {
 
 function writeJSON(file, data) {
   ensureDirs();
-  fs.writeFileSync(file, JSON.stringify(data, null, 2));
+  // Write-then-rename: readers never see a half-written file, and a crash
+  // mid-write leaves the previous good copy intact (readJSON's fallback would
+  // silently report an empty library).
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
+  fs.renameSync(tmp, file);
 }
 
 export const store = {

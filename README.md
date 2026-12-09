@@ -166,6 +166,8 @@ Or in **Dockhand**: create a stack from the Git repo `danieltucker/muso`, and se
 | `OPENROUTER_BASE_URL` | no       | `https://openrouter.ai/api/v1`   | OpenRouter endpoint              |
 | `MUSO_HISTORY_LIMIT`  | no       | `200`                            | How many generations to keep     |
 | `OPEN_SIGNUP`         | no       | `true`                           | `false` disables self sign-up    |
+| `TRUST_PROXY`         | no       | unset                            | `1`/`true` behind a reverse proxy |
+| `COOKIE_SECURE`       | no       | `false`                          | `Secure` flag on session cookies (HTTPS only) |
 | `PORT`                | no       | `5180`                           | Listen port inside the container |
 
 **Storage** — everything persistent lives in `/app/server/data` (generated

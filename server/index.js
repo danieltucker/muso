@@ -42,7 +42,29 @@ dotenv.config({ path: path.resolve(__dirname, '.env') });
 dotenv.config();
 
 const app = express();
-app.use(express.json({ limit: '64mb' }));
+
+// Behind a reverse proxy (Dockhand/Traefik) req.ip and client protocol come
+// from X-Forwarded-*; opt in per deployment so rate limits and IP attribution
+// see real clients instead of the proxy. Off by default (direct LAN use).
+const TRUST_PROXY = (process.env.TRUST_PROXY || '').trim();
+if (TRUST_PROXY) app.set('trust proxy', TRUST_PROXY === 'true' ? true : Number(TRUST_PROXY) || TRUST_PROXY);
+
+// Body size limits: tiny by default so anonymous callers can't amplify memory
+// with giant payloads; generous only where big payloads are legitimate
+// (image uploads, generation references, designer attachments, saved chats).
+const BIG_JSON = express.json({ limit: '24mb' });
+const MEDIUM_JSON = express.json({ limit: '4mb' });
+app.use(['/api/references', '/api/generate', '/api/assistant'], BIG_JSON);
+app.use(['/api/classify', '/api/designer/conversations'], MEDIUM_JSON);
+app.use(express.json({ limit: '96kb' }));
+
+// Basic hardening headers (no CSP: the app uses inline style attributes).
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'same-origin');
+  next();
+});
 
 // ── Request logging ─────────────────────────────────────────────────────────
 
@@ -87,10 +109,16 @@ function currentUser(req) {
   return u && !u.banned ? u : null;
 }
 
+// Secure cookies only make sense when the app is served over HTTPS (behind a
+// proxy); on a plain-HTTP LAN the flag would break sign-in entirely.
+const COOKIE_SECURE = String(process.env.COOKIE_SECURE || '').toLowerCase() === 'true';
+
 function setSessionCookie(res, token) {
   res.setHeader(
     'Set-Cookie',
-    `${SESSION_COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_MAX_AGE_S}`
+    `${SESSION_COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_MAX_AGE_S}${
+      COOKIE_SECURE ? '; Secure' : ''
+    }`
   );
 }
 
@@ -126,6 +154,10 @@ function editableHistoryEntry(req, id) {
   if (req.user && req.user.role !== 'admin' && entry.userId !== req.user.id) return null;
   return entry;
 }
+
+// Fixed scrypt pair computed once at boot: unknown usernames still burn the
+// same hashing time as real ones (removes the login timing oracle).
+const { salt: DUMMY_SALT, hash: DUMMY_HASH } = hashPassword('muso-timing-equalizer');
 
 // Login brute-force protection, same shape as the admin gate.
 const authAttempts = new Map();
@@ -212,6 +244,30 @@ function requireAdmin(req, res, next) {
   next();
 }
 
+// ── Credit-burn guard ────────────────────────────────────────────────────────
+// The endpoints that call OpenRouter get a generous per-user sliding window:
+// plenty for human use, but a runaway loop or a stolen session can't drain
+// the balance. In-memory and LAN-scale, like the lockout maps above.
+const creditHits = new Map(); // key → timestamps (last 60s)
+const CREDIT_WINDOW_MS = 60_000;
+
+function creditGuard(limitPerMin) {
+  return (req, res, next) => {
+    const key = req.user?.id || req.ip || 'anonymous';
+    const now = Date.now();
+    const hits = (creditHits.get(key) || []).filter((t) => now - t < CREDIT_WINDOW_MS);
+    if (hits.length >= limitPerMin) {
+      return res.status(429).json({ error: 'Too many requests — give it a minute before trying again.' });
+    }
+    hits.push(now);
+    creditHits.set(key, hits);
+    if (creditHits.size > 1000) {
+      for (const [k, v] of creditHits) if (!v.length || now - v[v.length - 1] > CREDIT_WINDOW_MS) creditHits.delete(k);
+    }
+    next();
+  };
+}
+
 const EXT_BY_MIME = {
   'image/png': 'png',
   'image/jpeg': 'jpg',
@@ -279,7 +335,14 @@ app.post(
     }
     const { username, password, totp } = req.body || {};
     const user = store.findUserByUsername(String(username || '').trim());
-    if (!user || !verifyPassword(String(password || ''), user.salt, user.passwordHash)) {
+    if (!user) {
+      // Run the same scrypt cost as a real check so response timing can't
+      // reveal whether a username exists.
+      verifyPassword(String(password || ''), DUMMY_SALT, DUMMY_HASH);
+      noteAuthFail(req);
+      throw new ApiError(401, 'Invalid username or password.');
+    }
+    if (!verifyPassword(String(password || ''), user.salt, user.passwordHash)) {
       noteAuthFail(req);
       throw new ApiError(401, 'Invalid username or password.');
     }
@@ -365,6 +428,7 @@ app.post(
 app.post(
   '/api/generate',
   requireAuth,
+  creditGuard(30),
   wrap(async (req, res) => {
     const { prompt, template, images = [], params = {} } = req.body || {};
 
@@ -517,6 +581,7 @@ app.delete('/api/history/:id', requireAuth, (req, res) => {
 app.post(
   '/api/assistant',
   requireAuth,
+  creditGuard(60),
   wrap(async (req, res) => {
     const { system, messages } = req.body || {};
     const result = await designPrompt({ system, messages });
@@ -554,6 +619,7 @@ app.delete('/api/designer/conversations/:id', requireAuth, (req, res) => {
 app.post(
   '/api/classify',
   requireAuth,
+  creditGuard(60),
   wrap(async (req, res) => {
     const { entryId, prompt, params, imageDataUrl } = req.body || {};
     // Owner or admin: the admin panel's backfill retags the whole shared library.
@@ -562,7 +628,10 @@ app.post(
     const result = await classifyImage({
       prompt: String(prompt || entry.prompt || ''),
       params: params || {},
-      imageDataUrl: typeof imageDataUrl === 'string' ? imageDataUrl : '',
+      // Same data-URL allowlist the designer enforces: never relay arbitrary
+      // client URLs to the provider.
+      imageDataUrl:
+        typeof imageDataUrl === 'string' && imageDataUrl.startsWith('data:image') ? imageDataUrl : '',
       categories: store.getConfig().categories,
     });
     const updated = store.updateHistory(entryId, result);
@@ -702,6 +771,8 @@ app.get('/api/references', requireAuth, (req, res) => {
 
 app.post(
   '/api/references',
+  requireAuth,
+  creditGuard(30),
   wrap(async (req, res) => {
     const { name, mime, data } = req.body || {};
     if (!data || typeof data !== 'string') throw new ApiError(400, 'No image data provided.');
