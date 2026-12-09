@@ -25,6 +25,7 @@ const FILES = {
   iplog: path.join(DATA_DIR, 'iplog.json'),
   users: path.join(DATA_DIR, 'users.json'),
   sessions: path.join(DATA_DIR, 'sessions.json'),
+  conversations: path.join(DATA_DIR, 'conversations.json'),
 };
 
 // Library retention: the newest N generations are kept, older ones are dropped
@@ -552,6 +553,49 @@ export const store = {
       users: [...perUser.values()],
       days: days.map((d) => ({ date: d.date, generations: d.generations, activeUsers: d.activeUsers.size })),
     };
+  },
+
+  // ── Designer conversations (saved per user so chats can be revisited) ──────
+  /** Attachment data URLs are never stored — conversations persist text only. */
+  listConversations(userId) {
+    const all = readJSON(FILES.conversations, {});
+    return all[userId || 'open'] ?? [];
+  },
+
+  saveConversation(userId, { id, title, messages }) {
+    const key = userId || 'open';
+    const all = readJSON(FILES.conversations, {});
+    const list = all[key] ?? [];
+    const now = new Date().toISOString();
+    const clean = (Array.isArray(messages) ? messages : [])
+      .filter((m) => m && (m.role === 'user' || m.role === 'assistant'))
+      .slice(-200)
+      .map((m) => ({ role: m.role, content: String(m.content ?? '').slice(0, 20000) }));
+    let conv = id ? list.find((c) => c.id === id) : null;
+    if (conv) {
+      if (title) conv.title = String(title).slice(0, 80);
+      conv.messages = clean;
+      conv.updatedAt = now;
+    } else {
+      conv = {
+        id: crypto.randomUUID(),
+        title: String(title || '').slice(0, 80) || 'Conversation',
+        messages: clean,
+        createdAt: now,
+        updatedAt: now,
+      };
+      list.unshift(conv);
+    }
+    all[key] = list.slice(0, 30); // newest 30 per user
+    writeJSON(FILES.conversations, all);
+    return conv;
+  },
+
+  deleteConversation(userId, id) {
+    const key = userId || 'open';
+    const all = readJSON(FILES.conversations, {});
+    all[key] = (all[key] ?? []).filter((c) => c.id !== id);
+    writeJSON(FILES.conversations, all);
   },
 
   // ── Users & sessions ───────────────────────────────────────────────────────

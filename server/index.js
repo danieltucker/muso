@@ -513,6 +513,31 @@ app.post(
   })
 );
 
+// ── Designer conversations (saved per user so chats can be revisited) ────────
+app.get('/api/designer/conversations', requireAuth, (req, res) => {
+  res.json({ conversations: store.listConversations(req.user?.id) });
+});
+
+app.post(
+  '/api/designer/conversations',
+  requireAuth,
+  wrap(async (req, res) => {
+    const { id, title, messages } = req.body || {};
+    if (!Array.isArray(messages) || !messages.length) throw new ApiError(400, 'Nothing to save yet.');
+    const conversation = store.saveConversation(req.user?.id, {
+      id: id ? String(id) : undefined,
+      title: String(title || ''),
+      messages,
+    });
+    res.json({ conversation });
+  })
+);
+
+app.delete('/api/designer/conversations/:id', requireAuth, (req, res) => {
+  store.deleteConversation(req.user?.id, req.params.id);
+  res.json({ ok: true });
+});
+
 // ── Auto-tagging: tags/description/category for a generation ────────────────
 
 app.post(
