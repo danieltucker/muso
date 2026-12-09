@@ -567,7 +567,6 @@ export default function ImagesLibrary({
                       <span>{entry.views ?? 0} views</span>
                       <span>{entry.downloads ?? 0} downloads</span>
                       <span>{entry.clicks ?? 0} opens</span>
-                      {typeof entry.cost === 'number' && entry.cost > 0 && <span>${entry.cost.toFixed(2)}</span>}
                       <span>{formatWhen(entry.createdAt)}</span>
                     </div>
                   </div>
@@ -722,6 +721,8 @@ export default function ImagesLibrary({
                 {formatWhen(lightboxEntry.createdAt)}
                 {(lightboxEntry.views ?? 0) > 0 && ` · ${lightboxEntry.views} views`}
                 {(lightboxEntry.downloads ?? 0) > 0 && ` · ${lightboxEntry.downloads} downloads`}
+                {typeof lightboxEntry.cost === 'number' && lightboxEntry.cost > 0 &&
+                  ` · $${lightboxEntry.cost.toFixed(2)}`}
               </span>
               <div className="row">
                 <VoteControls entry={lightboxEntry} onVote={onVote} />

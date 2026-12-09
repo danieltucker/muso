@@ -79,7 +79,6 @@ export default function Stage({
                 {shortModel(current.model)}
               </span>
               {paramSummary(current.params) && <span>{paramSummary(current.params)}</span>}
-              {typeof current.cost === 'number' && current.cost > 0 && <span>${current.cost.toFixed(3)}</span>}
               <span>{formatWhen(current.createdAt)}</span>
             </div>
             <div className="row">
