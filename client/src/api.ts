@@ -178,6 +178,8 @@ export const api = {
   getHistoryEntry: (id: string) => request<{ entry: HistoryEntry }>(`/api/history/${encodeURIComponent(id)}`),
 
   deleteHistory: (id: string) => request<{ ok: boolean }>(`/api/history/${id}`, { method: 'DELETE' }),
+  /** free center-crop of a generation into a 9:16 phone-shaped variant */
+  makeVariant: (id: string) => request<{ entry: HistoryEntry }>(`/api/history/${encodeURIComponent(id)}/variant`, { method: 'POST' }),
   /** admin-only: correct an entry's tags + category */
   setEntryMeta: (id: string, meta: { tags: string[]; category: string }) =>
     request<{ entry: HistoryEntry }>(`/api/admin/history/${encodeURIComponent(id)}`, {

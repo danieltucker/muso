@@ -54,7 +54,10 @@ Built to be used on your desktop **and your phone** from the same Wi-Fi network.
   library with a sidebar of **categories and tags**, plus **device buttons**
   (📱 phone / 🖥 wide / 💻 narrow — the aspect-ratio families each kind of
   screen uses; narrow also covers wide frames), tag-style **resolution**
-  chips, aspect-ratio and format filters
+  chips, aspect-ratio and format filters. Any non-portrait image carries a
+  **📱 mobile variant** button: a free center-crop to 9:16 linked back to the
+  original, so phone-shaped companions show up in the 📱 filter; once one
+  exists the button opens it instead
   (all derived from the real image files), and a ★ Saved filter. Facet counts
   narrow as you filter. New generations are **auto-tagged**
   by the assistant model (it looks at the image): tags, a one-sentence

@@ -69,6 +69,8 @@ export interface HistoryEntry {
   images: HistoryFile[];
   /** spend per generation — only admins ever receive it */
   cost?: number | null;
+  /** set when this entry is a phone-shaped variant of another generation */
+  variantOf?: string | null;
   saved: boolean;
   /** added automatically by the assistant model after generation */
   tags: string[];

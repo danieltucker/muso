@@ -42,6 +42,9 @@ interface Props {
   /** admins may correct tags + category from the lightbox */
   isAdmin?: boolean;
   onSetMeta?: (id: string, meta: { tags: string[]; category: string }) => void;
+  /** free center-crop into a 9:16 phone-shaped variant; resolves with the
+      new entry (or null on failure) so the lightbox can open it */
+  onMakeVariant?: (id: string) => Promise<HistoryEntry | null>;
 }
 
 const UNCATEGORIZED = 'Uncategorized';
@@ -112,6 +115,7 @@ export default function ImagesLibrary({
   loggedIn = true,
   isAdmin = false,
   onSetMeta,
+  onMakeVariant,
 }: Props) {
   const isMobile = useMediaQuery('(max-width: 959px)');
   // Initial view state comes from the URL hash so refreshes and shared links
@@ -423,6 +427,22 @@ export default function ImagesLibrary({
   const saveMeta = (entry: HistoryEntry) => {
     onSetMeta?.(entry.id, { tags: editTags, category: editCategory.trim() });
     setEditingMeta(false);
+  };
+
+  /** Mobile-variant helpers: portrait-shaped entries and their linked crop. */
+  const [variantBusy, setVariantBusy] = useState<string | null>(null);
+  const isPhoneShaped = (entry: HistoryEntry | null) => {
+    const f = entry?.images?.[0];
+    return Boolean(f?.width && f?.height && f.width / f.height <= 0.8);
+  };
+  const mobileVariantOf = (entry: HistoryEntry | null) =>
+    entry ? history.find((e) => e.variantOf === entry.id && isPhoneShaped(e)) ?? null : null;
+  const makeMobileVariant = async (entry: HistoryEntry) => {
+    if (!onMakeVariant) return;
+    setVariantBusy(entry.id);
+    const created = await onMakeVariant(entry.id);
+    setVariantBusy(null);
+    if (created) setLightbox(created);
   };
 
   const filterSections = (
@@ -948,6 +968,28 @@ export default function ImagesLibrary({
                     }}
                   >
                     Use as reference
+                  </button>
+                )}
+                {loggedIn && !isPhoneShaped(lightboxEntry) && (
+                  <button
+                    className="btn btn-small"
+                    disabled={variantBusy === lightboxEntry.id}
+                    title={
+                      mobileVariantOf(lightboxEntry)
+                        ? 'Open the mobile variant of this image'
+                        : 'Center-crop this image to a 9:16 phone shape (free)'
+                    }
+                    onClick={() => {
+                      const v = mobileVariantOf(lightboxEntry);
+                      if (v) setLightbox(v);
+                      else void makeMobileVariant(lightboxEntry);
+                    }}
+                  >
+                    {variantBusy === lightboxEntry.id
+                      ? 'Creating…'
+                      : mobileVariantOf(lightboxEntry)
+                        ? '📱 Mobile variant'
+                        : '📱 Make mobile variant'}
                   </button>
                 )}
                 <button className="btn btn-small btn-ghost" onClick={() => setLightbox(null)}>

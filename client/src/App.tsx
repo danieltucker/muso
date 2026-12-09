@@ -503,6 +503,23 @@ export default function App() {
     setClearDialogOpen(true);
   }, [skipClearConfirm, doClearWorkspace]);
 
+  /** Free phone-shaped variant of a generation (center-crop, linked). */
+  const makeVariant = useCallback(
+    async (id: string): Promise<HistoryEntry | null> => {
+      try {
+        const { entry } = await api.makeVariant(id);
+        setHistory((h) => [entry, ...h.filter((e) => e.id !== entry.id)]);
+        setHistoryTotal((t) => t + 1);
+        notify('Mobile variant created');
+        return entry;
+      } catch (e) {
+        notify((e as Error).message, 'error');
+        return null;
+      }
+    },
+    [notify]
+  );
+
   /** Admin correction of auto-tagging: tags + category on any entry. */
   const setEntryMeta = useCallback(
     async (id: string, meta: { tags: string[]; category: string }) => {
@@ -727,6 +744,7 @@ export default function App() {
                 canDelete={canDeleteEntry}
                 isAdmin={isAdmin}
                 onSetMeta={setEntryMeta}
+                onMakeVariant={makeVariant}
               />
             ) : tab === 'admin' && isAdmin && me ? (
               <AdminPanel notify={notify} me={me} />
