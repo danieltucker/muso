@@ -12,6 +12,9 @@ interface Props {
   /** reference images the user can attach to the conversation */
   images: SourceImage[];
   onUsePrompt: (prompt: string) => void;
+  /** When provided (phones), the primary action applies the prompt, closes the
+      chat and starts the generation instead of only loading the editor. */
+  onGenerate?: (prompt: string) => void;
   notify: Notify;
 }
 
@@ -23,7 +26,7 @@ function promptBlocks(content: string): string[] {
     .filter(Boolean);
 }
 
-export default function PromptDesigner({ template, images, onUsePrompt, notify }: Props) {
+export default function PromptDesigner({ template, images, onUsePrompt, onGenerate, notify }: Props) {
   const [messages, setMessages] = useState<AssistantMessage[]>([]);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
@@ -256,9 +259,15 @@ export default function PromptDesigner({ template, images, onUsePrompt, notify }
                 <div className="prompt-block" key={j}>
                   <pre>{block}</pre>
                   <div className="row">
-                    <button className="btn btn-small btn-primary" onClick={() => onUsePrompt(block)}>
-                      Use prompt
-                    </button>
+                    {onGenerate ? (
+                      <button className="btn btn-small btn-primary" onClick={() => onGenerate(block)}>
+                        ⚡ Generate
+                      </button>
+                    ) : (
+                      <button className="btn btn-small btn-primary" onClick={() => onUsePrompt(block)}>
+                        Use prompt
+                      </button>
+                    )}
                     <button
                       className="btn btn-small"
                       onClick={() => onUsePrompt(template.trim() ? `${template.trim()}\n\n${block}` : block)}

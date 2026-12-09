@@ -2784,6 +2784,9 @@ mark.var-highlight-unknown {
 @media (max-width: 959px) {
   .workspace {
     grid-template-columns: 1fr;
+    /* Phones scroll as ONE flow: the stage and the composer are not separate
+       capped panes — the whole workspace is the scroller. */
+    overflow-y: auto;
   }
 
   .library {
@@ -2800,22 +2803,22 @@ mark.var-highlight-unknown {
     padding-bottom: calc(58px + env(safe-area-inset-bottom));
   }
 
+  /* No nested scrollers inside the workspace on phones. */
+  .side-body {
+    overflow: visible;
+  }
+
   .stage-wrap {
+    overflow: visible;
     padding: 12px 12px calc(80px + env(safe-area-inset-bottom));
   }
 
-  /* Prompt tab on a phone: the stage stacks above the composer. */
-  .workspace.stacked {
-    grid-template-rows: auto minmax(0, 1fr);
-  }
+  /* Prompt tab on a phone: the stage stacks above the composer and both
+     live in the single scrolling workspace — no separate scroll areas. */
   .workspace.stacked > .stage-wrap {
     order: -1;
-    max-height: 42vh;
     padding-bottom: 12px;
     border-bottom: 1px solid var(--border);
-  }
-  .workspace.stacked .stage-image {
-    max-height: 34vh;
   }
 
   .bottomnav {

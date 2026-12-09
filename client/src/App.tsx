@@ -69,6 +69,12 @@ export default function App() {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
+  // Phones scroll the whole workspace as one flow — start every tab (and the
+  // post-generation trip to the library) at its top.
+  useEffect(() => {
+    workspaceRef.current?.scrollTo({ top: 0 });
+  }, [tab]);
+
   const [health, setHealth] = useState<Health | null>(null);
   const [keyBannerDismissed, setKeyBannerDismissed] = useState(false);
   const [params, setParams] = useState<GenParams | null>(null);
@@ -95,6 +101,7 @@ export default function App() {
   const [toast, setToast] = useState<{ id: number; kind: 'info' | 'error'; text: string } | null>(null);
 
   const loadedRef = useRef(false);
+  const workspaceRef = useRef<HTMLDivElement>(null);
 
   const notify = useCallback((text: string, kind: 'info' | 'error' = 'info') => {
     setToast({ id: Date.now(), kind, text });
@@ -249,36 +256,47 @@ export default function App() {
     notify('Library tagging complete');
   }, [history, backfill, needsTagging, classifyEntry, notify]);
 
-  const generate = useCallback(async () => {
-    if (!params || generating || !template.trim()) return;
-    setGenerating(true);
-    try {
-      // Rehydrated references carry no bytes yet — fetch them before sending.
-      const readyImages = await Promise.all(images.map((img) => ensureImageData(img).catch(() => img)));
-      const picks = rollRandoms(variables);
-      const { map } = buildResolution(variables, picks);
-      const prompt = applyImageMentions(substitute(template, map), readyImages);
-      const { entry } = await api.generate({
-        prompt,
-        template,
-        images: readyImages.filter((img) => img.data).map(({ mime, data }) => ({ mime, data })),
-        params,
-      });
-      setCurrent(entry);
-      setHistory((h) => [entry, ...h]);
-      setHistoryTotal((t) => t + 1);
-      setLastRandom(picks);
-      pushRecent(template);
-      setRecentTick((n) => n + 1);
-      if (isMobile) setTab('images');
-      notify('Image generated');
-      void classifyEntry(entry);
-    } catch (e) {
-      notify((e as Error).message, 'error');
-    } finally {
-      setGenerating(false);
-    }
-  }, [params, generating, template, variables, images, isMobile, notify, classifyEntry]);
+  /** Run one generation for the given template text — shared by the composer
+      button and the designer's Generate action. */
+  const runGenerate = useCallback(
+    async (tpl: string) => {
+      if (!params || generating || !tpl.trim()) return;
+      setGenerating(true);
+      // Bring the stage — and its "Generating…" message — into view.
+      workspaceRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+      try {
+        // Rehydrated references carry no bytes yet — fetch them before sending.
+        const readyImages = await Promise.all(images.map((img) => ensureImageData(img).catch(() => img)));
+        const picks = rollRandoms(variables);
+        const { map } = buildResolution(variables, picks);
+        const prompt = applyImageMentions(substitute(tpl, map), readyImages);
+        const { entry } = await api.generate({
+          prompt,
+          template: tpl,
+          images: readyImages.filter((img) => img.data).map(({ mime, data }) => ({ mime, data })),
+          params,
+        });
+        setCurrent(entry);
+        setHistory((h) => [entry, ...h]);
+        setHistoryTotal((t) => t + 1);
+        setLastRandom(picks);
+        pushRecent(tpl);
+        setRecentTick((n) => n + 1);
+        if (isMobile) setTab('images');
+        notify('Image generated');
+        void classifyEntry(entry);
+      } catch (e) {
+        notify((e as Error).message, 'error');
+      } finally {
+        setGenerating(false);
+      }
+    },
+    [params, generating, variables, images, isMobile, notify, classifyEntry]
+  );
+
+  const generate = useCallback(() => {
+    void runGenerate(template);
+  }, [runGenerate, template]);
 
   const toggleSave = useCallback(
     async (entry: HistoryEntry) => {
@@ -356,6 +374,18 @@ export default function App() {
       notify('Prompt updated from the designer');
     },
     [notify]
+  );
+
+  /** On phones the designer's primary action generates straight away: apply the
+      prompt, close the chat window, and show the stage's "Generating…" state. */
+  const generateFromDesigner = useCallback(
+    (prompt: string) => {
+      setTemplate(prompt);
+      setDesignerOpen(false);
+      setTab('prompt');
+      void runGenerate(prompt);
+    },
+    [runGenerate]
   );
 
   /** Fire-and-forget analytics: views, downloads, clicks. */
@@ -513,7 +543,10 @@ export default function App() {
         </div>
       )}
 
-      <div className={`workspace ${isFull ? 'library-mode' : ''} ${mobileStage ? 'stacked' : ''}`}>
+      <div
+        ref={workspaceRef}
+        className={`workspace ${isFull ? 'library-mode' : ''} ${mobileStage ? 'stacked' : ''}`}
+      >
         {!isFull && (
           <aside className="side">
             <div className="side-body">
@@ -642,6 +675,7 @@ export default function App() {
           template={template}
           images={images}
           onUsePrompt={applyDesignedPrompt}
+          onGenerate={isMobile ? generateFromDesigner : undefined}
           notify={notify}
         />
       </div>

@@ -89,7 +89,9 @@ Built to be used on your desktop **and your phone** from the same Wi-Fi network.
   uploaded reference image is screened for NSFW content on upload; flagged
   uploads raise an alert.
 - **Phone-friendly** — responsive layout with bottom navigation, installable as a
-  PWA (Add to Home Screen).
+  PWA (Add to Home Screen). On phones the image stage and the composer scroll
+  together as one flow, and the designer's suggested prompts carry a **⚡
+  Generate** button that closes the chat and starts the generation right away.
 
 ## Requirements
 
