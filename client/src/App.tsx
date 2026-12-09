@@ -98,6 +98,7 @@ export default function App() {
   const [authChecked, setAuthChecked] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [bootstrapGate, setBootstrapGate] = useState(false);
+  const [signInOpen, setSignInOpen] = useState(false);
   const [toast, setToast] = useState<{ id: number; kind: 'info' | 'error'; text: string } | null>(null);
 
   const loadedRef = useRef(false);
@@ -152,7 +153,12 @@ export default function App() {
         setSignupOpen(meRes.signupOpen);
         setAuthChecked(true);
         if (!meRes.user && !meRes.openMode) {
-          // No session and accounts exist: the sign-in gate takes over.
+          // Signed-out visitor: the library is public — load just what a
+          // viewer needs (no account data). Prompting requires signing in.
+          const [healthRes, historyRes] = await Promise.all([api.health(), api.listHistory()]);
+          setHealth(healthRes);
+          setHistory(historyRes.history);
+          setHistoryTotal(historyRes.total);
           loadedRef.current = true;
           return;
         }
@@ -465,10 +471,61 @@ export default function App() {
     [me]
   );
 
-  // No session while accounts exist: the gate takes over the whole screen.
+  // Accounts exist but no session: visitors get the public image library —
+  // browsing is free, prompting (and everything else) requires signing in.
   if (authChecked && !me && !openMode) {
     return (
-      <AuthGate notify={notify} bootstrap={false} signupOpen={signupOpen} onAuthed={() => window.location.reload()} />
+      <div className="app">
+        <header className="topbar">
+          <div className="brand">
+            <span className="brand-mark">夢</span>
+            <span className="brand-text">
+              <span className="brand-name">Musō</span>
+              <span className="brand-tag">moo-SOH · “reverie, daydream” · 夢想</span>
+            </span>
+          </div>
+          <div className="topbar-account">
+            <button className="btn btn-small" onClick={() => setSignInOpen(true)}>
+              Sign in
+            </button>
+          </div>
+        </header>
+
+        <div className="workspace library-mode">
+          <main className="stage-wrap">
+            <ImagesLibrary
+              history={history}
+              historyTotal={historyTotal}
+              hasMore={history.length < historyTotal}
+              loadingMore={loadingMore}
+              onLoadMore={loadMoreHistory}
+              taggingIds={[]}
+              untaggedCount={0}
+              backfill={null}
+              onBackfill={() => {}}
+              categories={health?.categories ?? []}
+              onImageEvent={recordImageEvent}
+              onVote={() => {}}
+              onToggleSave={() => {}}
+              onUsePrompt={() => {}}
+              onUseAsReference={() => {}}
+              onDelete={() => {}}
+              canDelete={() => false}
+              loggedIn={false}
+            />
+          </main>
+        </div>
+
+        {signInOpen && (
+          <AuthGate
+            notify={notify}
+            bootstrap={false}
+            signupOpen={signupOpen}
+            onAuthed={() => window.location.reload()}
+          />
+        )}
+        {toast && <div className={`toast toast-${toast.kind}`}>{toast.text}</div>}
+      </div>
     );
   }
 

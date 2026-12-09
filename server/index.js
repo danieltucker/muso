@@ -466,16 +466,16 @@ app.put('/api/settings', requireAuth, (req, res) => {
 // ── History ─────────────────────────────────────────────────────────────────
 
 // Paginated so huge libraries never load at once. Newest first; the client
-// walks older pages with offset. The library is shared — every signed-in
-// user sees everyone's generations. (store.listHistory keeps the full list.)
-app.get('/api/history', requireAuth, (req, res) => {
+// walks older pages with offset. The library is public: signed-out visitors
+// browse it too (browsing is free — generating and curating need an account).
+app.get('/api/history', (req, res) => {
   const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 100));
   const offset = Math.max(0, Number(req.query.offset) || 0);
   const all = store.listHistory();
   res.json({ history: all.slice(offset, offset + limit), total: all.length });
 });
 
-app.get('/api/history/:id', requireAuth, (req, res) => {
+app.get('/api/history/:id', (req, res) => {
   const entry = historyEntry(req, req.params.id);
   if (!entry) throw new ApiError(404, 'History entry not found.');
   res.json({ entry });
@@ -490,7 +490,9 @@ app.put('/api/history/:id', requireAuth, (req, res) => {
   res.json({ entry });
 });
 
-app.post('/api/history/:id/event', requireAuth, (req, res) => {
+// View/download/click analytics also count signed-out visitors — the public
+// gallery is where the numbers come from.
+app.post('/api/history/:id/event', (req, res) => {
   if (!historyEntry(req, req.params.id)) throw new ApiError(404, 'History entry not found.');
   const entry = store.recordEvent(req.params.id, String(req.body?.event || ''));
   if (!entry) throw new ApiError(404, 'History entry not found.');

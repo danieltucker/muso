@@ -27,6 +27,9 @@ interface Props {
   onDelete: (id: string) => void;
   /** the library is shared; deleting is owner/admin-only */
   canDelete: (entry: HistoryEntry) => boolean;
+  /** signed-out visitors browse only — curation (votes, saves, prompt/reference
+      actions) needs an account */
+  loggedIn?: boolean;
 }
 
 const UNCATEGORIZED = 'Uncategorized';
@@ -94,6 +97,7 @@ export default function ImagesLibrary({
   onUseAsReference,
   onDelete,
   canDelete,
+  loggedIn = true,
 }: Props) {
   const isMobile = useMediaQuery('(max-width: 959px)');
   // Initial view state comes from the URL hash so refreshes and shared links
@@ -569,27 +573,35 @@ export default function ImagesLibrary({
                     </div>
                   </div>
                   <div className="detail-actions">
-                    <VoteControls entry={entry} onVote={onVote} />
-                    <button
-                      className={`btn btn-small ${entry.saved ? 'btn-saved' : ''}`}
-                      onClick={() => onToggleSave(entry)}
-                      title={entry.saved ? 'Remove from saved' : 'Save'}
-                    >
-                      {entry.saved ? '★' : '☆'}
-                    </button>
+                    {loggedIn && (
+                      <>
+                        <VoteControls entry={entry} onVote={onVote} />
+                        <button
+                          className={`btn btn-small ${entry.saved ? 'btn-saved' : ''}`}
+                          onClick={() => onToggleSave(entry)}
+                          title={entry.saved ? 'Remove from saved' : 'Save'}
+                        >
+                          {entry.saved ? '★' : '☆'}
+                        </button>
+                      </>
+                    )}
                     <a className="btn btn-small" href={first.url} download={first.file} onClick={() => trackDownload(entry)}>
                       ⤓
                     </a>
-                    <button className="btn btn-small" onClick={() => onUsePrompt(entry)} title="Load this prompt into the editor">
-                      ✎
-                    </button>
-                    <button
-                      className="btn btn-small"
-                      onClick={() => onUseAsReference(entry)}
-                      title="Use as reference image"
-                    >
-                      ▣
-                    </button>
+                    {loggedIn && (
+                      <>
+                        <button className="btn btn-small" onClick={() => onUsePrompt(entry)} title="Load this prompt into the editor">
+                          ✎
+                        </button>
+                        <button
+                          className="btn btn-small"
+                          onClick={() => onUseAsReference(entry)}
+                          title="Use as reference image"
+                        >
+                          ▣
+                        </button>
+                      </>
+                    )}
                     {canDelete(entry) && (
                       <button className="btn btn-small btn-ghost btn-danger" onClick={() => onDelete(entry.id)} title="Delete">
                         ✕
@@ -638,24 +650,28 @@ export default function ImagesLibrary({
                     >
                       ⤓
                     </a>
-                    <button
-                      title={entry.saved ? 'Remove from saved' : 'Save'}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onToggleSave(entry);
-                      }}
-                    >
-                      {entry.saved ? '★' : '☆'}
-                    </button>
-                    <button
-                      title="Use as reference image"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onUseAsReference(entry);
-                      }}
-                    >
-                      ▣
-                    </button>
+                    {loggedIn && (
+                      <>
+                        <button
+                          title={entry.saved ? 'Remove from saved' : 'Save'}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onToggleSave(entry);
+                          }}
+                        >
+                          {entry.saved ? '★' : '☆'}
+                        </button>
+                        <button
+                          title="Use as reference image"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onUseAsReference(entry);
+                          }}
+                        >
+                          ▣
+                        </button>
+                      </>
+                    )}
                     {canDelete(entry) && (
                       <button
                         title="Delete"
@@ -727,20 +743,24 @@ export default function ImagesLibrary({
                   ` · $${lightboxEntry.cost.toFixed(2)}`}
               </span>
               <div className="row">
-                <VoteControls entry={lightboxEntry} onVote={onVote} />
-                <button className="btn btn-small" onClick={() => onToggleSave(lightboxEntry)}>
-                  {lightboxEntry.saved ? '★ Saved' : '☆ Save'}
-                </button>
-                <button
-                  className="btn btn-small"
-                  onClick={() => {
-                    onUsePrompt(lightboxEntry);
-                    setLightbox(null);
-                  }}
-                  title="Load this prompt into the editor"
-                >
-                  Use prompt
-                </button>
+                {loggedIn && (
+                  <>
+                    <VoteControls entry={lightboxEntry} onVote={onVote} />
+                    <button className="btn btn-small" onClick={() => onToggleSave(lightboxEntry)}>
+                      {lightboxEntry.saved ? '★ Saved' : '☆ Save'}
+                    </button>
+                    <button
+                      className="btn btn-small"
+                      onClick={() => {
+                        onUsePrompt(lightboxEntry);
+                        setLightbox(null);
+                      }}
+                      title="Load this prompt into the editor"
+                    >
+                      Use prompt
+                    </button>
+                  </>
+                )}
                 <a
                   className="btn btn-small"
                   href={lightboxEntry.images[0].url}
@@ -749,15 +769,17 @@ export default function ImagesLibrary({
                 >
                   Download
                 </a>
-                <button
-                  className="btn btn-small"
-                  onClick={() => {
-                    onUseAsReference(lightboxEntry);
-                    setLightbox(null);
-                  }}
-                >
-                  Use as reference
-                </button>
+                {loggedIn && (
+                  <button
+                    className="btn btn-small"
+                    onClick={() => {
+                      onUseAsReference(lightboxEntry);
+                      setLightbox(null);
+                    }}
+                  >
+                    Use as reference
+                  </button>
+                )}
                 <button className="btn btn-small btn-ghost" onClick={() => setLightbox(null)}>
                   Close
                 </button>
