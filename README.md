@@ -14,7 +14,8 @@ Built to be used on your desktop **and your phone** from the same Wi-Fi network.
   window beside your work: refine, expand or vary your prompt and apply
   suggestions with one tap. Every message automatically includes your current
   prompt, so “make it more Ansel Adams” just works — no need to resend it.
-  Attach images (✚ from your device, ▣ from your reference images) and ask
+  Attach images (✚ from your device, ▣ from your reference images, or just
+  paste one) and ask
   for a prompt based on what they show. Replies render as formatted text
   (bold, lists, code), and conversations are **saved per account** — reopen
   any of them from the History button (text is kept; attachments are not).

@@ -1,6 +1,6 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
-import { MAX_REFERENCE_IMAGES, processImageFile } from '../lib/image';
+import { MAX_REFERENCE_IMAGES, pastedImages, processImageFile } from '../lib/image';
 import { thumbUrl } from '../lib/thumb';
 import ImageViewer from './ImageViewer';
 import type { Notify, SourceImage } from '../types';
@@ -15,9 +15,25 @@ interface Props {
 
 export default function ImagesPanel({ images, onImagesChange, notify, onUseCurrent }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
   const [dragOver, setDragOver] = useState(false);
   const [busy, setBusy] = useState(false);
   const [zoomed, setZoomed] = useState<SourceImage | null>(null);
+
+  // Pasting an image anywhere in the reference section adds it as a
+  // reference, same as clicking or dropping.
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const target = e.target as Node | null;
+      if (!target || !rootRef.current?.contains(target)) return;
+      const files = pastedImages(e);
+      if (!files.length) return;
+      e.preventDefault();
+      void addFiles(files);
+    };
+    document.addEventListener('paste', onPaste);
+    return () => document.removeEventListener('paste', onPaste);
+  });
 
   async function addFiles(list: FileList | File[] | null) {
     if (!list) return;
@@ -84,7 +100,7 @@ export default function ImagesPanel({ images, onImagesChange, notify, onUseCurre
   }
 
   return (
-    <div>
+    <div ref={rootRef}>
       <section className="panel-section">
         <h3 className="panel-title">Reference images ({images.length}/{MAX_REFERENCE_IMAGES})</h3>
         <div
@@ -101,7 +117,7 @@ export default function ImagesPanel({ images, onImagesChange, notify, onUseCurre
             addFiles(e.dataTransfer.files);
           }}
         >
-          {busy ? 'Processing…' : 'Add reference images — click or drag & drop'}
+          {busy ? 'Processing…' : 'Add reference images — click, drag & drop, or paste'}
           <div className="note" style={{ marginTop: 4 }}>
             Up to 14. Large photos are resized automatically.
           </div>
