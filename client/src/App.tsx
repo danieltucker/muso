@@ -453,6 +453,11 @@ export default function App() {
     [images, notify]
   );
 
+  /** The prompt page's reference section can pull the stage's image in. */
+  const useCurrentAsReference = useCallback(() => {
+    if (current) void useAsReference(current);
+  }, [current, useAsReference]);
+
   // No session while accounts exist: the gate takes over the whole screen.
   if (authChecked && !me && !openMode) {
     return (
@@ -566,6 +571,7 @@ export default function App() {
                     onGenerate={generate}
                     onClearStage={() => setCurrent(null)}
                     hasCurrent={Boolean(current)}
+                    onUseCurrentAsReference={useCurrentAsReference}
                     generating={generating}
                     canGenerate={Boolean(params) && Boolean(template.trim())}
                     recentTick={recentTick}
@@ -604,15 +610,7 @@ export default function App() {
             ) : tab === 'admin' && isAdmin && me ? (
               <AdminPanel notify={notify} me={me} />
             ) : (
-              <Stage
-                current={current}
-                generating={generating}
-                generatingModel={health?.imageModel || ''}
-                onToggleSave={toggleSave}
-                onUsePrompt={usePrompt}
-                onUseAsReference={useAsReference}
-                onDelete={deleteHistory}
-              />
+              <Stage current={current} generating={generating} onToggleSave={toggleSave} onDelete={deleteHistory} />
             )}
           </main>
         )}

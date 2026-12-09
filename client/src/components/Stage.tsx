@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { formatWhen, paramSummary, shortModel } from '../lib/format';
+import { paramSummary } from '../lib/format';
 import { thumbUrl } from '../lib/thumb';
 import ImageViewer from './ImageViewer';
 import type { HistoryEntry } from '../types';
@@ -7,22 +7,11 @@ import type { HistoryEntry } from '../types';
 interface Props {
   current: HistoryEntry | null;
   generating: boolean;
-  generatingModel: string;
   onToggleSave: (entry: HistoryEntry) => void;
-  onUsePrompt: (entry: HistoryEntry) => void;
-  onUseAsReference: (entry: HistoryEntry) => void;
   onDelete: (id: string) => void;
 }
 
-export default function Stage({
-  current,
-  generating,
-  generatingModel,
-  onToggleSave,
-  onUsePrompt,
-  onUseAsReference,
-  onDelete,
-}: Props) {
+export default function Stage({ current, generating, onToggleSave, onDelete }: Props) {
   const [activeFile, setActiveFile] = useState(0);
   const [zoomed, setZoomed] = useState(false);
 
@@ -38,7 +27,7 @@ export default function Stage({
       {generating ? (
         <div className="stage-loading">
           <div className="spinner" />
-          <p>Generating with {shortModel(generatingModel)}…</p>
+          <p>Generating…</p>
           <p className="muted">This usually takes 10–60 seconds.</p>
         </div>
       ) : current && activeImage ? (
@@ -75,11 +64,7 @@ export default function Stage({
           )}
           <div className="stage-meta">
             <div className="stage-meta-info">
-              <span className="chip accent" title={current.model}>
-                {shortModel(current.model)}
-              </span>
               {paramSummary(current.params) && <span>{paramSummary(current.params)}</span>}
-              <span>{formatWhen(current.createdAt)}</span>
             </div>
             <div className="row">
               <button
@@ -89,19 +74,9 @@ export default function Stage({
               >
                 {current.saved ? '★ Saved' : '☆ Save'}
               </button>
-              <button className="btn btn-small" onClick={() => onUsePrompt(current)} title="Load this prompt into the editor">
-                Use prompt
-              </button>
               <a className="btn btn-small" href={activeImage.url} download={activeImage.file}>
                 Download
               </a>
-              <button
-                className="btn btn-small"
-                onClick={() => onUseAsReference(current)}
-                title="Add this image to your reference images for follow-up edits"
-              >
-                Use as reference
-              </button>
               <button className="btn btn-small btn-ghost btn-danger" onClick={() => onDelete(current.id)}>
                 Delete
               </button>

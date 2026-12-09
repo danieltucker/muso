@@ -26,6 +26,22 @@ function promptBlocks(content: string): string[] {
     .filter(Boolean);
 }
 
+/** Display-only: break a prompt into readable lines — at sentence ends, or
+    into comma clauses (grouped to ~60 chars) when it is one long sentence.
+    Applying the prompt always uses the untouched block. */
+function readablePrompt(block: string): string {
+  const afterSentences = block.replace(/([.!?])\s+/g, '$1\n');
+  if (afterSentences.split('\n').filter((l) => l.trim()).length > 1) return afterSentences;
+  if (block.length <= 100) return block;
+  const lines: string[] = [];
+  for (const clause of block.split(/,\s+/)) {
+    const last = lines.length ? lines[lines.length - 1] : null;
+    if (last !== null && `${last}, ${clause}`.length <= 60) lines[lines.length - 1] = `${last}, ${clause}`;
+    else lines.push(clause);
+  }
+  return lines.join('\n');
+}
+
 export default function PromptDesigner({ template, images, onUsePrompt, onGenerate, notify }: Props) {
   const [messages, setMessages] = useState<AssistantMessage[]>([]);
   const [input, setInput] = useState('');
@@ -257,7 +273,7 @@ export default function PromptDesigner({ template, images, onUsePrompt, onGenera
             {m.role === 'assistant' &&
               promptBlocks(m.content).map((block, j) => (
                 <div className="prompt-block" key={j}>
-                  <pre>{block}</pre>
+                  <pre>{readablePrompt(block)}</pre>
                   <div className="row">
                     {onGenerate ? (
                       <button className="btn btn-small btn-primary" onClick={() => onGenerate(block)}>

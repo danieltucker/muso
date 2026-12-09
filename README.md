@@ -38,8 +38,8 @@ Built to be used on your desktop **and your phone** from the same Wi-Fi network.
   right in the prompt tab; large phone photos are downscaled automatically.
   Reference images are **stored on the server**, so their `{{tokens}}` keep
   working across refreshes and restarts — old prompts that mention an image
-  still find it. Any generated image can be re-used as a reference with one
-  click. Removing a reference from the prompt only **hides** it: the file
+  still find it. The image on the stage can be re-used as a reference with one
+  click (**Use current image**, in this section). Removing a reference from the prompt only **hides** it: the file
   stays on the server, attributed to the IP that uploaded it, and the Admin
   panel can restore it or delete it permanently.
 - **Prompts with variables** — write a template once; missing values are flagged

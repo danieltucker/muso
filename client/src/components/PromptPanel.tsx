@@ -25,6 +25,8 @@ interface Props {
   onClearStage: () => void;
   /** whether the stage has an image to hide */
   hasCurrent: boolean;
+  /** add the stage's current image to the reference images */
+  onUseCurrentAsReference: () => void;
   generating: boolean;
   canGenerate: boolean;
   /** bumped by the app after each generation so the recent list refreshes */
@@ -48,6 +50,7 @@ export default function PromptPanel({
   onGenerate,
   onClearStage,
   hasCurrent,
+  onUseCurrentAsReference,
   generating,
   canGenerate,
   recentTick,
@@ -57,7 +60,6 @@ export default function PromptPanel({
 }: Props) {
   const [prompts, setPrompts] = useState<SavedPrompt[]>([]);
   const [saveName, setSaveName] = useState('');
-  const [showResolved, setShowResolved] = useState(false);
   const [recents, setRecents] = useState<RecentPrompt[]>([]);
   const [varAddSignal, setVarAddSignal] = useState(0);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -296,15 +298,25 @@ export default function PromptPanel({
           >
             ✕ Clear
           </button>
-          <label className="check">
-            <input type="checkbox" checked={showResolved} onChange={(e) => setShowResolved(e.target.checked)} />
-            Preview filled-in prompt
-          </label>
         </div>
-        {showResolved && template.trim() && <pre className="resolved">{resolvedPreview}</pre>}
+        {/* The filled-in prompt is only worth showing when variables actually
+            resolve to something — otherwise it duplicates the editor text. */}
+        {template.trim() && resolvedPreview !== template && (
+          <>
+            <p className="hint" style={{ margin: '10px 0 0' }}>
+              Filled-in preview — variables resolved:
+            </p>
+            <pre className="resolved">{resolvedPreview}</pre>
+          </>
+        )}
       </section>
 
-      <ImagesPanel images={images} onImagesChange={onImagesChange} notify={notify} />
+      <ImagesPanel
+        images={images}
+        onImagesChange={onImagesChange}
+        notify={notify}
+        onUseCurrent={hasCurrent ? onUseCurrentAsReference : undefined}
+      />
 
       <VariablesSection
         variables={variables}

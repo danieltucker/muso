@@ -9,9 +9,11 @@ interface Props {
   images: SourceImage[];
   onImagesChange: (images: SourceImage[]) => void;
   notify: Notify;
+  /** add the stage's current generated image (only passed when there is one) */
+  onUseCurrent?: () => void;
 }
 
-export default function ImagesPanel({ images, onImagesChange, notify }: Props) {
+export default function ImagesPanel({ images, onImagesChange, notify, onUseCurrent }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragOver, setDragOver] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -115,6 +117,17 @@ export default function ImagesPanel({ images, onImagesChange, notify }: Props) {
             e.target.value = '';
           }}
         />
+        {onUseCurrent && (
+          <div className="row" style={{ marginTop: 8 }}>
+            <button
+              className="btn btn-small btn-ghost"
+              onClick={onUseCurrent}
+              title="Add the image currently on the stage to your reference images"
+            >
+              Use current image
+            </button>
+          </div>
+        )}
 
         {images.length > 0 && (
           <>
