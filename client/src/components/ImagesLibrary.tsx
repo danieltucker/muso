@@ -25,6 +25,8 @@ interface Props {
   onUsePrompt: (entry: HistoryEntry) => void;
   onUseAsReference: (entry: HistoryEntry) => void;
   onDelete: (id: string) => void;
+  /** the library is shared; deleting is owner/admin-only */
+  canDelete: (entry: HistoryEntry) => boolean;
 }
 
 const UNCATEGORIZED = 'Uncategorized';
@@ -91,6 +93,7 @@ export default function ImagesLibrary({
   onUsePrompt,
   onUseAsReference,
   onDelete,
+  canDelete,
 }: Props) {
   const isMobile = useMediaQuery('(max-width: 959px)');
   // Initial view state comes from the URL hash so refreshes and shared links
@@ -587,9 +590,11 @@ export default function ImagesLibrary({
                     >
                       ▣
                     </button>
-                    <button className="btn btn-small btn-ghost btn-danger" onClick={() => onDelete(entry.id)} title="Delete">
-                      ✕
-                    </button>
+                    {canDelete(entry) && (
+                      <button className="btn btn-small btn-ghost btn-danger" onClick={() => onDelete(entry.id)} title="Delete">
+                        ✕
+                      </button>
+                    )}
                   </div>
                 </div>
               );
@@ -651,15 +656,17 @@ export default function ImagesLibrary({
                     >
                       ▣
                     </button>
-                    <button
-                      title="Delete"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onDelete(entry.id);
-                      }}
-                    >
-                      ✕
-                    </button>
+                    {canDelete(entry) && (
+                      <button
+                        title="Delete"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onDelete(entry.id);
+                        }}
+                      >
+                        ✕
+                      </button>
+                    )}
                   </div>
                 </div>
               );

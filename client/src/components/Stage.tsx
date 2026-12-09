@@ -9,9 +9,11 @@ interface Props {
   generating: boolean;
   onToggleSave: (entry: HistoryEntry) => void;
   onDelete: (id: string) => void;
+  /** the shared library belongs to everyone; deleting is owner/admin-only */
+  canDelete: boolean;
 }
 
-export default function Stage({ current, generating, onToggleSave, onDelete }: Props) {
+export default function Stage({ current, generating, onToggleSave, onDelete, canDelete }: Props) {
   const [activeFile, setActiveFile] = useState(0);
   const [zoomed, setZoomed] = useState(false);
 
@@ -77,9 +79,11 @@ export default function Stage({ current, generating, onToggleSave, onDelete }: P
               <a className="btn btn-small" href={activeImage.url} download={activeImage.file}>
                 Download
               </a>
-              <button className="btn btn-small btn-ghost btn-danger" onClick={() => onDelete(current.id)}>
-                Delete
-              </button>
+              {canDelete && (
+                <button className="btn btn-small btn-ghost btn-danger" onClick={() => onDelete(current.id)}>
+                  Delete
+                </button>
+              )}
             </div>
           </div>
           {zoomed && (

@@ -58,6 +58,8 @@ export interface HistoryFile {
 
 export interface HistoryEntry {
   id: string;
+  /** who generated it (null for legacy entries claimed before accounts) */
+  userId?: string | null;
   createdAt: string;
   model: string;
   prompt: string;

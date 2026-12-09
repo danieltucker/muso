@@ -75,8 +75,10 @@ Built to be used on your desktop **and your phone** from the same Wi-Fi network.
   raise `MUSO_HISTORY_LIMIT` to keep more.
 - **User accounts** — sign in with username + password, optionally with TOTP
   two-factor authentication (enrol from the account panel). Each account owns
-  its prompts, variables, output settings, library and reference images, and
-  every photo carries the uploading user (and IP) for attribution. On a fresh
+  its prompts, variables, output settings and reference images, while the
+  **image library is shared**: every signed-in user sees, rates and saves
+  everyone's generations (only the owner or an admin can delete or re-tag
+  them). Every photo carries the uploading user (and IP) for attribution. On a fresh
   instance the **first account created becomes the admin owner** and takes over
   any data already present; admins can create users and reset passwords from
   the Admin panel. `OPEN_SIGNUP=false` turns off self sign-up.

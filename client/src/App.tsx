@@ -458,6 +458,13 @@ export default function App() {
     if (current) void useAsReference(current);
   }, [current, useAsReference]);
 
+  /** The library is shared, but only your own images (or any, for admins)
+      may be deleted. Open mode (no accounts yet) allows everything. */
+  const canDeleteEntry = useCallback(
+    (entry: HistoryEntry) => !me || me.role === 'admin' || entry.userId === me.id,
+    [me]
+  );
+
   // No session while accounts exist: the gate takes over the whole screen.
   if (authChecked && !me && !openMode) {
     return (
@@ -606,11 +613,18 @@ export default function App() {
                 onUsePrompt={usePrompt}
                 onUseAsReference={useAsReference}
                 onDelete={deleteHistory}
+                canDelete={canDeleteEntry}
               />
             ) : tab === 'admin' && isAdmin && me ? (
               <AdminPanel notify={notify} me={me} />
             ) : (
-              <Stage current={current} generating={generating} onToggleSave={toggleSave} onDelete={deleteHistory} />
+              <Stage
+                current={current}
+                generating={generating}
+                onToggleSave={toggleSave}
+                onDelete={deleteHistory}
+                canDelete={current ? canDeleteEntry(current) : false}
+              />
             )}
           </main>
         )}

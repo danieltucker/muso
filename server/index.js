@@ -113,11 +113,17 @@ function requireAuth(req, res, next) {
   next();
 }
 
-/** Entry the session owns (open mode: any entry). */
-function ownedHistoryEntry(req, id) {
-  const entry = store.listHistory().find((h) => h.id === id);
+/** The image library is shared: any signed-in user may view any entry. */
+function historyEntry(req, id) {
+  return store.listHistory().find((h) => h.id === id) ?? null;
+}
+
+/** Entries may only be modified by their owner, an admin — or anything in
+    open mode (no accounts yet). */
+function editableHistoryEntry(req, id) {
+  const entry = historyEntry(req, id);
   if (!entry) return null;
-  if (req.user && entry.userId !== req.user.id) return null;
+  if (req.user && req.user.role !== 'admin' && entry.userId !== req.user.id) return null;
   return entry;
 }
 
@@ -460,43 +466,46 @@ app.put('/api/settings', requireAuth, (req, res) => {
 // ── History ─────────────────────────────────────────────────────────────────
 
 // Paginated so huge libraries never load at once. Newest first; the client
-// walks older pages with offset. (store.listHistory keeps the full list.)
+// walks older pages with offset. The library is shared — every signed-in
+// user sees everyone's generations. (store.listHistory keeps the full list.)
 app.get('/api/history', requireAuth, (req, res) => {
   const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 100));
   const offset = Math.max(0, Number(req.query.offset) || 0);
-  const all = store.listHistory().filter((h) => !req.user || h.userId === req.user.id);
+  const all = store.listHistory();
   res.json({ history: all.slice(offset, offset + limit), total: all.length });
 });
 
 app.get('/api/history/:id', requireAuth, (req, res) => {
-  const entry = ownedHistoryEntry(req, req.params.id);
+  const entry = historyEntry(req, req.params.id);
   if (!entry) throw new ApiError(404, 'History entry not found.');
   res.json({ entry });
 });
 
+// The only field written through this route is the shared ★ Saved flag;
+// metadata (tags, description, category) is set server-side by tagging.
 app.put('/api/history/:id', requireAuth, (req, res) => {
-  if (!ownedHistoryEntry(req, req.params.id)) throw new ApiError(404, 'History entry not found.');
-  const entry = store.updateHistory(req.params.id, req.body || {});
+  if (!historyEntry(req, req.params.id)) throw new ApiError(404, 'History entry not found.');
+  const entry = store.updateHistory(req.params.id, { saved: Boolean(req.body?.saved) });
   if (!entry) throw new ApiError(404, 'History entry not found.');
   res.json({ entry });
 });
 
 app.post('/api/history/:id/event', requireAuth, (req, res) => {
-  if (!ownedHistoryEntry(req, req.params.id)) throw new ApiError(404, 'History entry not found.');
+  if (!historyEntry(req, req.params.id)) throw new ApiError(404, 'History entry not found.');
   const entry = store.recordEvent(req.params.id, String(req.body?.event || ''));
   if (!entry) throw new ApiError(404, 'History entry not found.');
   res.json({ entry });
 });
 
 app.post('/api/history/:id/vote', requireAuth, (req, res) => {
-  if (!ownedHistoryEntry(req, req.params.id)) throw new ApiError(404, 'History entry not found.');
+  if (!historyEntry(req, req.params.id)) throw new ApiError(404, 'History entry not found.');
   const entry = store.setVote(req.params.id, req.body?.vote ?? null);
   if (!entry) throw new ApiError(404, 'History entry not found.');
   res.json({ entry });
 });
 
 app.delete('/api/history/:id', requireAuth, (req, res) => {
-  if (!ownedHistoryEntry(req, req.params.id)) throw new ApiError(404, 'History entry not found.');
+  if (!editableHistoryEntry(req, req.params.id)) throw new ApiError(404, 'History entry not found.');
   store.deleteHistory(req.params.id);
   res.json({ ok: true });
 });
@@ -545,7 +554,8 @@ app.post(
   requireAuth,
   wrap(async (req, res) => {
     const { entryId, prompt, params, imageDataUrl } = req.body || {};
-    const entry = ownedHistoryEntry(req, entryId);
+    // Owner or admin: the admin panel's backfill retags the whole shared library.
+    const entry = editableHistoryEntry(req, entryId);
     if (!entry) throw new ApiError(404, 'History entry not found.');
     const result = await classifyImage({
       prompt: String(prompt || entry.prompt || ''),
