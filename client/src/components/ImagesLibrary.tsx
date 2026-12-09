@@ -441,12 +441,7 @@ export default function ImagesLibrary({
     </>
   );
 
-  const badgeFor = (entry: HistoryEntry) => {
-    const m = meta.get(entry.id);
-    return [m?.resolution || '', typeof entry.cost === 'number' && entry.cost > 0 ? `$${entry.cost.toFixed(2)}` : '']
-      .filter(Boolean)
-      .join(' · ');
-  };
+  const badgeFor = (entry: HistoryEntry) => meta.get(entry.id)?.resolution || '';
 
   return (
     <div className="library">
