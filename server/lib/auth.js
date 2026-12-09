@@ -106,6 +106,7 @@ export function publicUser(user) {
     username: user.username,
     role: user.role === 'admin' ? 'admin' : 'user',
     totpEnabled: Boolean(user.totpSecret),
+    banned: Boolean(user.banned),
     createdAt: user.createdAt ?? null,
     lastLoginAt: user.lastLoginAt ?? null,
   };

@@ -23,7 +23,6 @@ const FILES = {
   references: path.join(DATA_DIR, 'references.json'),
   config: path.join(DATA_DIR, 'config.json'),
   iplog: path.join(DATA_DIR, 'iplog.json'),
-  bans: path.join(DATA_DIR, 'bans.json'),
   users: path.join(DATA_DIR, 'users.json'),
   sessions: path.join(DATA_DIR, 'sessions.json'),
 };
@@ -487,6 +486,7 @@ export const store = {
         username: u.username,
         role: u.role === 'admin' ? 'admin' : 'user',
         totpEnabled: Boolean(u.totpSecret),
+        banned: Boolean(u.banned),
         lastLoginAt: u.lastLoginAt ?? null,
         generations: 0,
         downloads: 0,
@@ -547,7 +547,7 @@ export const store = {
         totalCost: history.reduce((a, h) => a + (h.cost || 0), 0),
         flagged: refs.filter((r) => r.nsfw === true).length,
         removedReferences: refs.filter((r) => r.removed).length,
-        bans: this.getBans().length,
+        bannedUsers: users.filter((u) => u.banned).length,
       },
       users: [...perUser.values()],
       days: days.map((d) => ({ date: d.date, generations: d.generations, activeUsers: d.activeUsers.size })),
@@ -577,6 +577,8 @@ export const store = {
       role: role === 'admin' ? 'admin' : 'user',
       totpSecret,
       totpPending: null,
+      banned: false,
+      bannedAt: null,
       createdAt: new Date().toISOString(),
       lastLoginAt: null,
     };
@@ -708,7 +710,7 @@ export const store = {
     return next;
   },
 
-  // ── IP log & bans ─────────────────────────────────────────────────────────
+  // ── IP log (per-user activity + daily-active stats) ───────────────────────
   getIpLog() {
     return readJSON(FILES.iplog, []);
   },
@@ -724,28 +726,6 @@ export const store = {
       at: new Date().toISOString(),
     });
     writeJSON(FILES.iplog, log.slice(-IPLOG_LIMIT));
-  },
-
-  clearIpLog() {
-    writeJSON(FILES.iplog, []);
-  },
-
-  getBans() {
-    return readJSON(FILES.bans, []);
-  },
-
-  addBan(ip) {
-    const clean = String(ip || '').trim();
-    if (!clean) return this.getBans();
-    const bans = this.getBans();
-    if (!bans.includes(clean)) bans.push(clean);
-    writeJSON(FILES.bans, bans);
-    return bans;
-  },
-
-  removeBan(ip) {
-    writeJSON(FILES.bans, this.getBans().filter((b) => b !== ip));
-    return this.getBans();
   },
 };
 

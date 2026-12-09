@@ -44,13 +44,10 @@ dotenv.config();
 const app = express();
 app.use(express.json({ limit: '64mb' }));
 
-// ── IP bans & request logging ───────────────────────────────────────────────
+// ── Request logging ─────────────────────────────────────────────────────────
 
 app.use((req, res, next) => {
   const ip = req.ip || req.socket?.remoteAddress || 'unknown';
-  if (store.getBans().includes(ip)) {
-    return res.status(403).json({ error: 'Access denied.' });
-  }
   if (req.path.startsWith('/api/') && !req.path.startsWith('/api/health')) {
     try {
       // userId (when signed in) powers per-user activity + daily-active stats.
@@ -85,7 +82,9 @@ const sessionToken = (req) => parseCookies(req)[SESSION_COOKIE] || '';
 
 function currentUser(req) {
   const sess = store.getSession(sessionToken(req));
-  return sess ? store.findUserById(sess.userId) : null;
+  const u = sess ? store.findUserById(sess.userId) : null;
+  // A banned account reads as signed out (banning also drops its sessions).
+  return u && !u.banned ? u : null;
 }
 
 function setSessionCookie(res, token) {
@@ -277,6 +276,9 @@ app.post(
     if (!user || !verifyPassword(String(password || ''), user.salt, user.passwordHash)) {
       noteAuthFail(req);
       throw new ApiError(401, 'Invalid username or password.');
+    }
+    if (user.banned) {
+      throw new ApiError(403, 'This account has been banned.');
     }
     if (user.totpSecret) {
       const code = String(totp || '').trim();
@@ -576,32 +578,48 @@ app.post(
   })
 );
 
+/** Ban or unban an account. Banning ends all of the user's sessions. */
+app.post(
+  '/api/admin/users/:id/ban',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const user = store.findUserById(req.params.id);
+    if (!user) throw new ApiError(404, 'User not found.');
+    if (req.user?.id === user.id) throw new ApiError(400, 'You cannot ban your own account.');
+    const banned = req.body?.banned !== false;
+    store.updateUser(user.id, { banned, bannedAt: banned ? new Date().toISOString() : null });
+    if (banned) store.deleteSessionsForUser(user.id);
+    res.json({ user: publicUser(store.findUserById(user.id)) });
+  })
+);
+
+/** Everything an admin can see about one account: their images, references and IPs. */
+app.get('/api/admin/users/:id/activity', requireAdmin, (req, res) => {
+  const user = store.findUserById(req.params.id);
+  if (!user) throw new ApiError(404, 'User not found.');
+  const history = store.listHistory().filter((h) => h.userId === user.id).slice(0, 200);
+  const references = store.listReferences(true).filter((r) => r.userId === user.id);
+  // Aggregate the request log into one row per distinct IP for this user.
+  const ips = new Map();
+  for (const e of store.getIpLog()) {
+    if (e.userId !== user.id) continue;
+    const rec = ips.get(e.ip) || { ip: e.ip, count: 0, lastAt: e.at };
+    rec.count += 1;
+    if (e.at > rec.lastAt) rec.lastAt = e.at;
+    ips.set(e.ip, rec);
+  }
+  res.json({ history, references, ips: [...ips.values()].sort((a, b) => (a.lastAt < b.lastAt ? 1 : -1)) });
+});
+
 app.get('/api/admin/analytics', requireAdmin, (req, res) => {
   res.json(store.getAnalytics());
 });
 
 app.get('/api/admin/state', requireAdmin, (req, res) => {
   res.json({
-    ips: store.getIpLog().slice(-100).reverse(),
-    bans: store.getBans(),
     categories: store.getConfig().categories,
     references: store.listReferences(true),
   });
-});
-
-app.post('/api/admin/bans', requireAdmin, (req, res) => {
-  const bans = store.addBan(req.body?.ip);
-  res.json({ bans });
-});
-
-app.delete('/api/admin/bans', requireAdmin, (req, res) => {
-  const bans = store.removeBan(String(req.query.ip || ''));
-  res.json({ bans });
-});
-
-app.delete('/api/admin/ips', requireAdmin, (req, res) => {
-  store.clearIpLog();
-  res.json({ ok: true });
 });
 
 app.put('/api/admin/categories', requireAdmin, (req, res) => {
