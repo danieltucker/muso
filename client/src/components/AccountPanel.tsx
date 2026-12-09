@@ -31,14 +31,17 @@ export default function AccountPanel({ user, notify, onUserChange, onClose }: Pr
   }
 
   return (
-    <div className="extract-overlay" onClick={onClose}>
+    <div className="modal-overlay" onClick={onClose}>
       <div className="account-panel" role="dialog" aria-label="Account settings" onClick={(e) => e.stopPropagation()}>
-        <div className="extract-head">
-          <span className="extract-title">
-            Account — {user.username}
-            {user.role === 'admin' ? ' (admin)' : ''}
+        <div className="account-head">
+          <span className="account-title">
+            <span className="account-pill-avatar" aria-hidden="true">
+              {user.username.slice(0, 1).toUpperCase()}
+            </span>
+            {user.username}
+            {user.role === 'admin' && <span className="chip accent">admin</span>}
           </span>
-          <button className="extract-close" onClick={onClose} aria-label="Close" title="Close">
+          <button className="account-close" onClick={onClose} aria-label="Close" title="Close">
             ✕
           </button>
         </div>
