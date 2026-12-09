@@ -75,9 +75,9 @@ export default function ImagesPanel({ images, onImagesChange, notify }: Props) {
   function removeImage(img: SourceImage) {
     onImagesChange(images.filter((i) => i.id !== img.id));
     if (img.persisted) {
-      // soft remove: the file stays on the server (admin can restore it)
+      // soft remove server-side; no need to narrate server details to the user
       api.removeReference(img.id).catch(() => {});
-      notify('Removed from your prompt — the file stays on the server (Admin can restore it)');
+      notify('Removed from your prompt');
     }
   }
 
@@ -149,13 +149,12 @@ export default function ImagesPanel({ images, onImagesChange, notify }: Props) {
               <button
                 className="btn btn-small btn-ghost btn-danger"
                 onClick={() => {
-                  if (!window.confirm('Remove all reference images from your prompt? The files stay on the server.'))
-                    return;
+                  if (!window.confirm('Remove all reference images from your prompt?')) return;
                   for (const img of images) {
                     if (img.persisted) api.removeReference(img.id).catch(() => {});
                   }
                   onImagesChange([]);
-                  notify('Removed from your prompt — files stay on the server (Admin can restore them)');
+                  notify('Removed from your prompt');
                 }}
               >
                 Clear all

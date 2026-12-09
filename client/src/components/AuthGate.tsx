@@ -62,6 +62,7 @@ export default function AuthGate({ notify, bootstrap, signupOpen, onAuthed }: Pr
         <label>
           Username
           <input
+            type="text"
             value={username}
             onChange={(e) => setUsername(e.target.value)}
             autoComplete="username"

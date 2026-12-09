@@ -138,6 +138,18 @@ export default function HighlightEditor({
 
   const menuOpen = Boolean(ac || slash);
 
+  // Grow the editor box with its content: every extra line makes it taller
+  // (up to 80% of the viewport), so typed text is never hidden in an inner
+  // scroll. The backdrop follows because the textarea fills the box.
+  useLayoutEffect(() => {
+    const ta = textareaRef.current;
+    const editor = editorRef.current;
+    if (!ta || !editor) return;
+    const max = Math.round(window.innerHeight * 0.8);
+    // +2px for the editor's 1px borders (border-box sizing).
+    editor.style.minHeight = `${Math.min(ta.scrollHeight + 2, max)}px`;
+  }, [value]);
+
   // Anchor the floating menu to the caret line (Confluence-style) — never in
   // flow, so opening it never moves the page around.
   useLayoutEffect(() => {

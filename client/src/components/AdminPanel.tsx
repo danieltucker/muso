@@ -362,6 +362,7 @@ export default function AdminPanel({ notify, me }: Props) {
               <label className="field">
                 <span className="field-label">Username</span>
                 <input
+                  type="text"
                   value={newUser.username}
                   onChange={(e) => setNewUser((n) => ({ ...n, username: e.target.value }))}
                   placeholder="3–32 letters, numbers, - or _"
