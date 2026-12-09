@@ -1,5 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
-import { deriveMeta, deviceOf, formatWhen, paramSummary, shortModel, type DeviceKind } from '../lib/format';
+import {
+  deriveMeta,
+  deviceCoverage,
+  deviceMatches,
+  deviceOf,
+  formatWhen,
+  paramSummary,
+  shortModel,
+  type DeviceKind,
+} from '../lib/format';
 import { thumbUrl } from '../lib/thumb';
 import { hashParams, writeHash } from '../lib/urlstate';
 import { useMediaQuery } from './ui';
@@ -234,7 +243,7 @@ export default function ImagesLibrary({
     }
     if (resolution !== 'any' && m?.resolution !== resolution) return false;
     if (aspect !== 'any' && m?.aspect !== aspect) return false;
-    if (except !== 'device' && device && deviceOf(m?.aspect || '') !== device) return false;
+    if (except !== 'device' && device && !deviceMatches(deviceOf(m?.aspect || ''), device)) return false;
     if (format !== 'any' && m?.format !== format) return false;
     if (q) {
       const haystack = `${entry.prompt} ${entry.description} ${(entry.tags || []).join(' ')}`.toLowerCase();
@@ -244,12 +253,14 @@ export default function ImagesLibrary({
   }
 
   // Device facet counts respect every other filter, but not the device itself.
+  // Each entry counts toward every button it qualifies for (narrow covers wide).
   const deviceCounts = useMemo(() => {
     const counts = new Map<DeviceKind, number>();
     for (const entry of history) {
       if (!matches(entry, 'device')) continue;
-      const d = deviceOf(meta.get(entry.id)?.aspect || '');
-      if (d) counts.set(d, (counts.get(d) ?? 0) + 1);
+      for (const d of deviceCoverage(deviceOf(meta.get(entry.id)?.aspect || ''))) {
+        counts.set(d, (counts.get(d) ?? 0) + 1);
+      }
     }
     return counts;
   }, [history, meta, query, category, tags, resolution, aspect, format, savedOnly, device]);
@@ -464,7 +475,7 @@ export default function ImagesLibrary({
               [
                 { id: 'phone', icon: '📱', label: 'Phone', hint: 'Portrait ratios phones shoot in' },
                 { id: 'wide', icon: '🖥️', label: 'Wide', hint: 'Cinematic / ultrawide desktop frames' },
-                { id: 'narrow', icon: '💻', label: 'Narrow', hint: 'Standard desktop & square frames' },
+                { id: 'narrow', icon: '💻', label: 'Narrow', hint: 'Standard desktop & square — wide frames qualify too' },
               ] as { id: DeviceKind; icon: string; label: string; hint: string }[]
             ).map((d) => (
               <button

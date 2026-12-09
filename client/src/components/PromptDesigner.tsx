@@ -11,10 +11,11 @@ interface Props {
   template: string;
   /** reference images the user can attach to the conversation */
   images: SourceImage[];
+  /** Append: load the prompt into the editor without generating */
   onUsePrompt: (prompt: string) => void;
-  /** When provided (phones), the primary action applies the prompt, closes the
-      chat and starts the generation instead of only loading the editor. */
-  onGenerate?: (prompt: string) => void;
+  /** Primary action: apply the prompt, jump to the prompt page, close the
+      chat and start the generation */
+  onGenerate: (prompt: string) => void;
   notify: Notify;
 }
 
@@ -275,15 +276,9 @@ export default function PromptDesigner({ template, images, onUsePrompt, onGenera
                 <div className="prompt-block" key={j}>
                   <pre>{readablePrompt(block)}</pre>
                   <div className="row">
-                    {onGenerate ? (
-                      <button className="btn btn-small btn-primary" onClick={() => onGenerate(block)}>
-                        ⚡ Generate
-                      </button>
-                    ) : (
-                      <button className="btn btn-small btn-primary" onClick={() => onUsePrompt(block)}>
-                        Use prompt
-                      </button>
-                    )}
+                    <button className="btn btn-small btn-primary" onClick={() => onGenerate(block)}>
+                      ⚡ Generate
+                    </button>
                     <button
                       className="btn btn-small"
                       onClick={() => onUsePrompt(template.trim() ? `${template.trim()}\n\n${block}` : block)}

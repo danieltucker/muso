@@ -53,7 +53,8 @@ Built to be used on your desktop **and your phone** from the same Wi-Fi network.
 - **Images library** — every generation lands in the Images tab: a searchable
   library with a sidebar of **categories and tags**, plus **device buttons**
   (📱 phone / 🖥 wide / 💻 narrow — the aspect-ratio families each kind of
-  screen uses), tag-style **resolution** chips, aspect-ratio and format filters
+  screen uses; narrow also covers wide frames), tag-style **resolution**
+  chips, aspect-ratio and format filters
   (all derived from the real image files), and a ★ Saved filter. Facet counts
   narrow as you filter. New generations are **auto-tagged**
   by the assistant model (it looks at the image): tags, a one-sentence

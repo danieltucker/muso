@@ -37,6 +37,19 @@ export function deviceOf(aspect: string): DeviceKind | null {
   return null;
 }
 
+/** Which device buttons a derived aspect qualifies for. Narrow screens still
+    shoot wide frames, so a wide aspect qualifies for the Narrow filter too —
+    but a narrow aspect never qualifies for Wide, and vice versa. */
+export function deviceCoverage(kind: DeviceKind | null): DeviceKind[] {
+  if (!kind) return [];
+  return kind === 'wide' ? ['wide', 'narrow'] : [kind];
+}
+
+/** True when an aspect's device family qualifies for the selected button. */
+export function deviceMatches(kind: DeviceKind | null, device: DeviceKind): boolean {
+  return deviceCoverage(kind).includes(device);
+}
+
 /** Bucket a pixel edge into a resolution tier. */
 export function bucketResolution(longEdge: number): string {
   if (longEdge <= 1536) return '1K';

@@ -383,17 +383,20 @@ export default function App() {
       .catch(() => {});
   }, [history]);
 
-  /** The designer lives in a floating window; applying its prompt keeps the window open for iteration. */
+  /** Applying a designed prompt (e.g. Append) always lands on the prompt page
+      so the change is visible; the window stays open for iteration. */
   const applyDesignedPrompt = useCallback(
     (prompt: string) => {
       setTemplate(prompt);
+      setTab('prompt');
       notify('Prompt updated from the designer');
     },
     [notify]
   );
 
-  /** On phones the designer's primary action generates straight away: apply the
-      prompt, close the chat window, and show the stage's "Generating…" state. */
+  /** The designer's primary action generates straight away: apply the prompt,
+      jump to the prompt page, close the chat window and show the stage's
+      "Generating…" state. */
   const generateFromDesigner = useCallback(
     (prompt: string) => {
       setTemplate(prompt);
@@ -797,7 +800,7 @@ export default function App() {
           template={template}
           images={images}
           onUsePrompt={applyDesignedPrompt}
-          onGenerate={isMobile ? generateFromDesigner : undefined}
+          onGenerate={generateFromDesigner}
           notify={notify}
         />
       </div>
