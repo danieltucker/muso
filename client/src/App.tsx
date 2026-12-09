@@ -172,7 +172,13 @@ export default function App() {
         setVariables(variablesRes.variables);
         setHistory(historyRes.history);
         setHistoryTotal(historyRes.total);
-        if (historyRes.history.length) setCurrent(historyRes.history[0]);
+        // The stage shows MY latest generation — the library is shared but
+        // the workspace isn't. (Open mode has no owner: newest overall.)
+        if (historyRes.history.length) {
+          const owner = meRes.user;
+          const mine = owner ? historyRes.history.find((h) => h.userId === owner.id) : historyRes.history[0];
+          if (mine) setCurrent(mine);
+        }
         // Rehydrate persisted reference images (metadata only — bytes are fetched on demand).
         setImages(
           referencesRes.references.map((r) => ({
@@ -326,14 +332,17 @@ export default function App() {
       if (!window.confirm('Delete this image? The file will be removed permanently.')) return;
       try {
         await api.deleteHistory(id);
-        setHistory((h) => h.filter((e) => e.id !== id));
+        const remaining = history.filter((e) => e.id !== id);
+        setHistory(remaining);
         setHistoryTotal((t) => Math.max(0, t - 1));
-        setCurrent((c) => (c?.id === id ? null : c));
+        // If the stage image was the one deleted, fall back to the newest
+        // entry the viewer owns (open mode: newest overall).
+        setCurrent((c) => (c?.id === id ? (remaining.find((e) => !me || e.userId === me.id) ?? null) : c));
       } catch (e) {
         notify((e as Error).message, 'error');
       }
     },
-    [notify]
+    [history, me, notify]
   );
 
   const usePrompt = useCallback(
@@ -636,6 +645,7 @@ export default function App() {
                     onClearStage={() => setCurrent(null)}
                     hasCurrent={Boolean(current)}
                     onUseCurrentAsReference={useCurrentAsReference}
+                    onClearDesigner={() => setDesignerKey((k) => k + 1)}
                     generating={generating}
                     canGenerate={Boolean(params) && Boolean(template.trim())}
                     recentTick={recentTick}

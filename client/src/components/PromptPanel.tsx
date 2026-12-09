@@ -27,6 +27,8 @@ interface Props {
   hasCurrent: boolean;
   /** add the stage's current image to the reference images */
   onUseCurrentAsReference: () => void;
+  /** reset the prompt designer chat (the conversation stays in its History) */
+  onClearDesigner: () => void;
   generating: boolean;
   canGenerate: boolean;
   /** bumped by the app after each generation so the recent list refreshes */
@@ -51,6 +53,7 @@ export default function PromptPanel({
   onClearStage,
   hasCurrent,
   onUseCurrentAsReference,
+  onClearDesigner,
   generating,
   canGenerate,
   recentTick,
@@ -288,12 +291,13 @@ export default function PromptPanel({
           <button
             className="btn btn-small btn-ghost"
             disabled={!template.trim() && !hasCurrent}
-            title="Clear the editor and hide the current image (the image stays in your library)"
+            title="Clear the editor, hide the current image and reset the designer chat (the image stays in your library)"
             onClick={() => {
-              if (!window.confirm('Clear the prompt and the current image?')) return;
+              if (!window.confirm('Clear the prompt, the image and the designer chat?')) return;
               onTemplateChange('');
               onClearStage();
-              notify('Prompt and image cleared');
+              onClearDesigner();
+              notify('Prompt, image and designer chat cleared');
             }}
           >
             ✕ Clear
