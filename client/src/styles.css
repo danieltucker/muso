@@ -2884,3 +2884,93 @@ mark.var-highlight-unknown {
     font-size: 16px;
   }
 }
+
+/* ── Touch ergonomics ────────────────────────────────────────────────────────
+   Phones (and narrow windows, which get the mobile layout anyway) get
+   generous hit areas: ≥44px targets for standalone controls, and the
+   gallery's hover-only action bar becomes permanently visible — hover
+   never fires on a touchscreen. */
+@media (hover: none), (pointer: coarse), (max-width: 959px) {
+  .btn,
+  .btn-small {
+    min-height: 44px;
+  }
+  .btn-small {
+    min-width: 44px;
+    padding-inline: 14px;
+  }
+  select,
+  input[type='text'],
+  input[type='password'] {
+    min-height: 44px;
+  }
+  /* Disclosure rows (filters, output settings) get a full-height tap band. */
+  summary {
+    padding-block: 12px;
+    min-height: 44px;
+  }
+  .check {
+    min-height: 44px;
+  }
+  .check input {
+    width: 20px;
+    height: 20px;
+  }
+  .signout-btn,
+  .account-close,
+  .chat-drawer-close,
+  .zoom-viewer-close {
+    width: 44px;
+    height: 44px;
+  }
+  .account-pill {
+    min-height: 44px;
+  }
+  .designer-attach {
+    width: 44px;
+    height: 44px;
+  }
+  .designer-history-del {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .view-toggle button {
+    width: 44px;
+    height: 44px;
+  }
+  .lib-sort {
+    min-height: 44px;
+  }
+  .lib-cat {
+    min-height: 44px;
+  }
+  .vote-btn {
+    min-height: 44px;
+  }
+  .admin-tab {
+    min-height: 44px;
+  }
+  /* Reference-thumb remove overlay: bigger without crowding the tile. */
+  .thumb button {
+    width: 40px;
+    height: 40px;
+    font-size: 15px;
+  }
+  .chip button {
+    padding: 10px;
+  }
+  /* Gallery quick-actions: visible on touch; 40px buttons fit two-up cards
+     (the lightbox carries the same actions at full size regardless). */
+  .gallery-actions {
+    opacity: 1;
+    gap: 0;
+    padding: 4px;
+  }
+  .gallery-actions a,
+  .gallery-actions button {
+    flex: none; /* never shrink below the touch size in narrow columns */
+    width: 40px;
+    height: 40px;
+    font-size: 15px;
+  }
+}
