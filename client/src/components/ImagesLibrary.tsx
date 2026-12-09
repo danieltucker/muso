@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { deriveMeta, formatWhen, paramSummary, shortModel } from '../lib/format';
+import { deriveMeta, deviceOf, formatWhen, paramSummary, shortModel, type DeviceKind } from '../lib/format';
 import { thumbUrl } from '../lib/thumb';
 import { hashParams, writeHash } from '../lib/urlstate';
 import { useMediaQuery } from './ui';
@@ -117,6 +117,10 @@ export default function ImagesLibrary({
   const [tags, setTags] = useState<string[]>(initParams.getAll('tag'));
   const [resolution, setResolution] = useState(initParams.get('res') ?? 'any');
   const [aspect, setAspect] = useState(initParams.get('aspect') ?? 'any');
+  const [device, setDevice] = useState<DeviceKind | null>(() => {
+    const d = initParams.get('dev');
+    return d === 'phone' || d === 'wide' || d === 'narrow' ? d : null;
+  });
   const [format, setFormat] = useState(initParams.get('format') ?? 'any');
   const [savedOnly, setSavedOnly] = useState(initParams.get('saved') === '1');
   const [sort, setSort] = useState<LibrarySort>(() => {
@@ -177,6 +181,7 @@ export default function ImagesLibrary({
     for (const t of tags) p.append('tag', t);
     if (resolution !== 'any') p.set('res', resolution);
     if (aspect !== 'any') p.set('aspect', aspect);
+    if (device) p.set('dev', device);
     if (format !== 'any') p.set('format', format);
     if (savedOnly) p.set('saved', '1');
     if (sort !== 'newest') p.set('sort', sort);
@@ -184,7 +189,7 @@ export default function ImagesLibrary({
     if (lightbox) p.set('img', lightbox.id);
     else if (imgIntent) p.set('img', imgIntent);
     writeHash('images', p);
-  }, [query, category, tags, resolution, aspect, format, savedOnly, sort, view, lightbox, imgIntent]);
+  }, [query, category, tags, resolution, aspect, device, format, savedOnly, sort, view, lightbox, imgIntent]);
 
   // Derived metadata per entry (real dimensions + mime, falling back to params).
   const meta = useMemo(() => {
@@ -216,7 +221,7 @@ export default function ImagesLibrary({
   }
 
   /** Shared predicate so facets can exclude their own dimension. */
-  function matches(entry: HistoryEntry, except: 'tags' | 'category' | 'none' = 'none'): boolean {
+  function matches(entry: HistoryEntry, except: 'tags' | 'category' | 'device' | 'none' = 'none'): boolean {
     const m = meta.get(entry.id);
     if (savedOnly && !entry.saved) return false;
     if (except !== 'category' && category !== null && categoryOf(entry) !== category) return false;
@@ -229,6 +234,7 @@ export default function ImagesLibrary({
     }
     if (resolution !== 'any' && m?.resolution !== resolution) return false;
     if (aspect !== 'any' && m?.aspect !== aspect) return false;
+    if (except !== 'device' && device && deviceOf(m?.aspect || '') !== device) return false;
     if (format !== 'any' && m?.format !== format) return false;
     if (q) {
       const haystack = `${entry.prompt} ${entry.description} ${(entry.tags || []).join(' ')}`.toLowerCase();
@@ -236,6 +242,17 @@ export default function ImagesLibrary({
     }
     return true;
   }
+
+  // Device facet counts respect every other filter, but not the device itself.
+  const deviceCounts = useMemo(() => {
+    const counts = new Map<DeviceKind, number>();
+    for (const entry of history) {
+      if (!matches(entry, 'device')) continue;
+      const d = deviceOf(meta.get(entry.id)?.aspect || '');
+      if (d) counts.set(d, (counts.get(d) ?? 0) + 1);
+    }
+    return counts;
+  }, [history, meta, query, category, tags, resolution, aspect, format, savedOnly, device]);
 
   // Facet counts respect every other filter, but not their own dimension.
   const tagCounts = useMemo(() => {
@@ -247,7 +264,7 @@ export default function ImagesLibrary({
     return [...counts.entries()]
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
       .slice(0, 24);
-  }, [history, meta, query, category, resolution, aspect, format, savedOnly, tags]);
+  }, [history, meta, query, category, resolution, aspect, format, savedOnly, tags, device]);
 
   const categoryCounts = useMemo(() => {
     const counts = new Map<string, number>();
@@ -257,7 +274,7 @@ export default function ImagesLibrary({
       counts.set(key, (counts.get(key) ?? 0) + 1);
     }
     return counts;
-  }, [history, meta, query, tags, resolution, aspect, format, savedOnly, category]);
+  }, [history, meta, query, tags, resolution, aspect, format, savedOnly, category, device]);
 
   const visibleCategories = useMemo(() => {
     const list = categories.map((c) => ({ name: c, count: categoryCounts.get(c) ?? 0 }));
@@ -314,6 +331,7 @@ export default function ImagesLibrary({
     tags.length > 0 ||
     resolution !== 'any' ||
     aspect !== 'any' ||
+    device !== null ||
     format !== 'any' ||
     savedOnly;
 
@@ -323,6 +341,7 @@ export default function ImagesLibrary({
     setTags([]);
     setResolution('any');
     setAspect('any');
+    setDevice(null);
     setFormat('any');
     setSavedOnly(false);
   }
@@ -439,15 +458,53 @@ export default function ImagesLibrary({
       <div className="lib-section">
         <h4 className="lib-heading">Filters</h4>
         <div className="field">
-          <span className="field-label">Resolution</span>
-          <select value={resolution} onChange={(e) => setResolution(e.target.value)}>
-            <option value="any">Any</option>
-            {resolutions.map((r) => (
-              <option key={r} value={r}>
-                {r}
-              </option>
+          <span className="field-label">Device</span>
+          <div className="device-row">
+            {(
+              [
+                { id: 'phone', icon: '📱', label: 'Phone', hint: 'Portrait ratios phones shoot in' },
+                { id: 'wide', icon: '🖥️', label: 'Wide', hint: 'Cinematic / ultrawide desktop frames' },
+                { id: 'narrow', icon: '💻', label: 'Narrow', hint: 'Standard desktop & square frames' },
+              ] as { id: DeviceKind; icon: string; label: string; hint: string }[]
+            ).map((d) => (
+              <button
+                key={d.id}
+                type="button"
+                className={`device-btn ${device === d.id ? 'active' : ''}`}
+                onClick={() => setDevice(device === d.id ? null : d.id)}
+                title={`${d.hint} — ${deviceCounts.get(d.id) ?? 0} image${deviceCounts.get(d.id) === 1 ? '' : 's'}`}
+                aria-pressed={device === d.id}
+              >
+                <span className="device-icon" aria-hidden="true">
+                  {d.icon}
+                </span>
+                <span>{d.label}</span>
+                <span className="lib-count">{deviceCounts.get(d.id) ?? 0}</span>
+              </button>
             ))}
-          </select>
+          </div>
+        </div>
+        <div className="field">
+          <span className="field-label">Resolution</span>
+          <div className="lib-tags">
+            <button
+              type="button"
+              className={`chip ${resolution === 'any' ? 'accent' : ''}`}
+              onClick={() => setResolution('any')}
+            >
+              Any
+            </button>
+            {resolutions.map((r) => (
+              <button
+                key={r}
+                type="button"
+                className={`chip ${resolution === r ? 'accent' : ''}`}
+                onClick={() => setResolution(resolution === r ? 'any' : r)}
+              >
+                {r}
+              </button>
+            ))}
+          </div>
         </div>
         <div className="field">
           <span className="field-label">Aspect ratio</span>

@@ -2174,6 +2174,77 @@ mark.var-highlight-unknown {
   background: rgba(255, 255, 255, 0.28);
 }
 
+/* ── Device filter buttons ───────────────────────────────────────────────── */
+.device-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.device-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 8px 12px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  color: var(--muted);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.device-btn:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+.device-btn.active {
+  color: var(--accent-ink);
+  background: var(--accent);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+.device-btn .device-icon {
+  font-size: 16px;
+  line-height: 1;
+}
+
+/* ── Confirm dialog (in-app window.confirm replacement) ──────────────────── */
+.confirm-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(5, 6, 8, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.confirm-dialog {
+  width: min(440px, 100%);
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.5);
+}
+.confirm-dialog h3 {
+  margin: 0;
+  font-size: 16px;
+}
+.confirm-dialog p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.confirm-dialog .row {
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 /* ── Lightbox ───────────────────────────────────────────────────────────── */
 
 /* Admin metadata editor inside the lightbox: category select + tag chips. */

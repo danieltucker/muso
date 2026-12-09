@@ -19,6 +19,24 @@ const COMMON_RATIOS: [string, number][] = [
   ['1:8', 1 / 8],
 ];
 
+/** Device presets group the aspect vocabulary the way people think about
+    hardware: portrait phones, cinematic/wide desktops, standard desktops. */
+export type DeviceKind = 'phone' | 'wide' | 'narrow';
+
+export const DEVICE_ASPECTS: Record<DeviceKind, string[]> = {
+  phone: ['3:4', '2:3', '9:16', '4:5', '1:2', '1:4', '1:8'],
+  wide: ['16:9', '21:9', '2:1', '4:1', '8:1'],
+  narrow: ['1:1', '4:3', '3:2', '5:4'],
+};
+
+/** Which device family a derived aspect ratio belongs to (null = unknown). */
+export function deviceOf(aspect: string): DeviceKind | null {
+  for (const kind of ['phone', 'wide', 'narrow'] as DeviceKind[]) {
+    if (DEVICE_ASPECTS[kind].includes(aspect)) return kind;
+  }
+  return null;
+}
+
 /** Bucket a pixel edge into a resolution tier. */
 export function bucketResolution(longEdge: number): string {
   if (longEdge <= 1536) return '1K';

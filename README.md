@@ -51,9 +51,11 @@ Built to be used on your desktop **and your phone** from the same Wi-Fi network.
   Only non-default values are sent, so any model tolerates them. Settings persist.
   Both models (image + designer) are configured in `.env` and shown here.
 - **Images library** — every generation lands in the Images tab: a searchable
-  library with a sidebar of **categories and tags**, plus filters for resolution,
-  aspect ratio and format (derived from the real image files), and a ★ Saved
-  filter. Facet counts narrow as you filter. New generations are **auto-tagged**
+  library with a sidebar of **categories and tags**, plus **device buttons**
+  (📱 phone / 🖥 wide / 💻 narrow — the aspect-ratio families each kind of
+  screen uses), tag-style **resolution** chips, aspect-ratio and format filters
+  (all derived from the real image files), and a ★ Saved filter. Facet counts
+  narrow as you filter. New generations are **auto-tagged**
   by the assistant model (it looks at the image): tags, a one-sentence
   description and a category from the approved list.
   Older images can be backfilled with “✦ Tag older images”, and anything the

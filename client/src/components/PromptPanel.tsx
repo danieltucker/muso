@@ -21,14 +21,12 @@ interface Props {
   assistantModel?: string;
   notify: Notify;
   onGenerate: () => void;
-  /** hide the current image from the stage (library copy stays) */
-  onClearStage: () => void;
   /** whether the stage has an image to hide */
   hasCurrent: boolean;
   /** add the stage's current image to the reference images */
   onUseCurrentAsReference: () => void;
-  /** reset the prompt designer chat (the conversation stays in its History) */
-  onClearDesigner: () => void;
+  /** ask the app to run the Clear flow (in-app confirm dialog lives there) */
+  onClearRequest: () => void;
   generating: boolean;
   canGenerate: boolean;
   /** bumped by the app after each generation so the recent list refreshes */
@@ -50,10 +48,9 @@ export default function PromptPanel({
   assistantModel,
   notify,
   onGenerate,
-  onClearStage,
   hasCurrent,
   onUseCurrentAsReference,
-  onClearDesigner,
+  onClearRequest,
   generating,
   canGenerate,
   recentTick,
@@ -292,13 +289,7 @@ export default function PromptPanel({
             className="btn btn-small btn-ghost"
             disabled={!template.trim() && !hasCurrent}
             title="Clear the editor, hide the current image and reset the designer chat (the image stays in your library)"
-            onClick={() => {
-              if (!window.confirm('Clear the prompt, the image and the designer chat?')) return;
-              onTemplateChange('');
-              onClearStage();
-              onClearDesigner();
-              notify('Prompt, image and designer chat cleared');
-            }}
+            onClick={onClearRequest}
           >
             ✕ Clear
           </button>

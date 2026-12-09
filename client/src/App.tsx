@@ -9,6 +9,7 @@ import ImagesLibrary from './components/ImagesLibrary';
 import AdminPanel from './components/AdminPanel';
 import AccountPanel from './components/AccountPanel';
 import AuthGate from './components/AuthGate';
+import ConfirmDialog from './components/ConfirmDialog';
 import PromptDesigner from './components/PromptDesigner';
 import PromptPanel from './components/PromptPanel';
 import Stage from './components/Stage';
@@ -473,6 +474,32 @@ export default function App() {
     if (current) void useAsReference(current);
   }, [current, useAsReference]);
 
+  // The workspace Clear button uses an in-app dialog with a persistent
+  // "don't ask again" opt-out (localStorage), not window.confirm.
+  const [skipClearConfirm, setSkipClearConfirm] = useState(() => {
+    try {
+      return localStorage.getItem('muso.skipClearConfirm') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [clearDialogOpen, setClearDialogOpen] = useState(false);
+
+  const doClearWorkspace = useCallback(() => {
+    setTemplate('');
+    setCurrent(null);
+    setDesignerKey((k) => k + 1);
+    notify('Prompt, image and designer chat cleared');
+  }, [notify]);
+
+  const requestClear = useCallback(() => {
+    if (skipClearConfirm) {
+      doClearWorkspace();
+      return;
+    }
+    setClearDialogOpen(true);
+  }, [skipClearConfirm, doClearWorkspace]);
+
   /** Admin correction of auto-tagging: tags + category on any entry. */
   const setEntryMeta = useCallback(
     async (id: string, meta: { tags: string[]; category: string }) => {
@@ -657,10 +684,9 @@ export default function App() {
                     assistantModel={health?.assistantModel}
                     notify={notify}
                     onGenerate={generate}
-                    onClearStage={() => setCurrent(null)}
                     hasCurrent={Boolean(current)}
                     onUseCurrentAsReference={useCurrentAsReference}
-                    onClearDesigner={() => setDesignerKey((k) => k + 1)}
+                    onClearRequest={requestClear}
                     generating={generating}
                     canGenerate={Boolean(params) && Boolean(template.trim())}
                     recentTick={recentTick}
@@ -782,6 +808,30 @@ export default function App() {
 
       {me && accountOpen && (
         <AccountPanel user={me} notify={notify} onUserChange={setMe} onClose={() => setAccountOpen(false)} />
+      )}
+
+      {clearDialogOpen && (
+        <ConfirmDialog
+          title="Clear the workspace?"
+          body="Clears the prompt editor, hides the current image from the stage and resets the prompt designer chat. The image itself stays in your library."
+          confirmLabel="Clear"
+          danger
+          skipLabel="Don't ask again"
+          skipChecked={skipClearConfirm}
+          onSkipChange={(v) => {
+            setSkipClearConfirm(v);
+            try {
+              localStorage.setItem('muso.skipClearConfirm', v ? '1' : '0');
+            } catch {
+              // non-fatal
+            }
+          }}
+          onConfirm={() => {
+            setClearDialogOpen(false);
+            doClearWorkspace();
+          }}
+          onCancel={() => setClearDialogOpen(false)}
+        />
       )}
 
       {toast && <div className={`toast toast-${toast.kind}`}>{toast.text}</div>}
