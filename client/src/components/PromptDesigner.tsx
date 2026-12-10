@@ -49,6 +49,7 @@ export default function PromptDesigner({ template, images, onUsePrompt, onGenera
   const [busy, setBusy] = useState(false);
   const [attachments, setAttachments] = useState<string[]>([]);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
   // Saved conversations (server-side, per user) — reopen any of them.
   const [conversations, setConversations] = useState<DesignerConversation[]>([]);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -83,6 +84,41 @@ export default function PromptDesigner({ template, images, onUsePrompt, onGenera
     };
     document.addEventListener('paste', onPaste);
     return () => document.removeEventListener('paste', onPaste);
+  });
+
+  // Dragging image files over the chat window highlights it; dropping
+  // attaches them, same pipeline as ✚ and paste. Only real file drags are
+  // handled (in-app image drags carry no Files and are left alone).
+  useEffect(() => {
+    const inDrawer = (t: EventTarget | null) =>
+      t instanceof Element && Boolean(t.closest('.chat-drawer'));
+    const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes('Files');
+    const onDragOver = (e: DragEvent) => {
+      if (!inDrawer(e.target) || !hasFiles(e)) return;
+      e.preventDefault(); // allow the drop
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+      setDragOver(true);
+    };
+    const onDragLeave = (e: DragEvent) => {
+      // Keep the highlight while moving between children of the drawer;
+      // clear only when the drag truly leaves it (relatedTarget null = window).
+      const related = e.relatedTarget;
+      if (!(related instanceof Element) || !related.closest('.chat-drawer')) setDragOver(false);
+    };
+    const onDrop = (e: DragEvent) => {
+      if (!inDrawer(e.target) || !hasFiles(e)) return;
+      e.preventDefault();
+      setDragOver(false);
+      void attachFiles(e.dataTransfer?.files ?? null);
+    };
+    document.addEventListener('dragover', onDragOver);
+    document.addEventListener('dragleave', onDragLeave);
+    document.addEventListener('drop', onDrop);
+    return () => {
+      document.removeEventListener('dragover', onDragOver);
+      document.removeEventListener('dragleave', onDragLeave);
+      document.removeEventListener('drop', onDrop);
+    };
   });
 
   /** Upsert the current chat on the server (text only — attachments are not stored). */
@@ -267,11 +303,16 @@ export default function PromptDesigner({ template, images, onUsePrompt, onGenera
         </div>
       )}
 
-      <div className="chat-log" ref={logRef}>
+      <div className={`chat-log ${dragOver ? 'drop-over' : ''}`} ref={logRef}>
+        {dragOver && (
+          <div className="chat-drop-hint" aria-hidden="true">
+            ⬇ Drop image files to attach
+          </div>
+        )}
         {messages.length === 0 && (
           <p className="note designer-empty">
-            Chat with the designer — describe what you’re after, attach an image (✚, ▣ or just paste it) and ask for a
-            prompt, or start with a suggestion below.
+            Chat with the designer — describe what you’re after, attach an image (✚, ▣, drag & drop or just paste it)
+            and ask for a prompt, or start with a suggestion below.
           </p>
         )}
         {messages.map((m, i) => (
