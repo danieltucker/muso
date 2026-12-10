@@ -1051,8 +1051,10 @@ mark.var-highlight-unknown {
   white-space: pre-wrap;
 }
 
+/* Interleaved with markdown text in assistant bubbles, so both sides need
+   breathing room (a label sits above each block). */
 .prompt-block {
-  margin-top: 8px;
+  margin: 8px 0;
   border: 1px dashed color-mix(in srgb, var(--accent) 40%, var(--border));
   border-radius: var(--radius-small);
   padding: 8px;

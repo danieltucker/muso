@@ -21,10 +21,26 @@ interface Props {
 
 const MAX_ATTACHMENTS = 4;
 
-function promptBlocks(content: string): string[] {
-  return [...content.matchAll(/```prompt\s*\n([\s\S]*?)```/g)]
-    .map((m) => m[1].trim())
-    .filter(Boolean);
+/** Splits an assistant reply into text segments and prompt blocks in order,
+    so a description written above a block (e.g. a variation label) stays
+    attached to it. Only ```prompt fences are extracted — other fenced code
+    stays in the text for the markdown renderer. */
+type Segment = { text: string; block?: undefined } | { block: string; text?: undefined };
+
+function promptSegments(content: string): Segment[] {
+  const out: Segment[] = [];
+  let last = 0;
+  for (const m of content.matchAll(/```prompt\s*\n([\s\S]*?)```/g)) {
+    const body = m[1].trim();
+    if (!body) continue; // degenerate empty block — leave it to the text
+    const text = content.slice(last, m.index);
+    if (text.trim()) out.push({ text });
+    out.push({ block: body });
+    last = (m.index ?? 0) + m[0].length;
+  }
+  const tail = content.slice(last);
+  if (tail.trim()) out.push({ text: tail });
+  return out;
 }
 
 /** Display-only: break a prompt into readable lines — at sentence ends, or
@@ -153,7 +169,7 @@ export default function PromptDesigner({ template, images, onUsePrompt, onGenera
       lines.push(`The prompt contains ${keep.join(' and ')}. Always keep these exactly as-is.`);
     }
     lines.push(
-      'When you propose a concrete rewritten prompt, wrap the final prompt in a fenced code block labeled `prompt` so it can be applied with one tap. Keep explanations outside the block brief.'
+      'When you propose a concrete rewritten prompt, wrap the final prompt in a fenced code block labeled `prompt` so it can be applied with one tap. Keep explanations outside the block brief. When offering multiple variations, open each with a short bold one-line label saying what makes it different, directly above its block.'
     );
     return lines.join('\n');
   }
@@ -324,24 +340,32 @@ export default function PromptDesigner({ template, images, onUsePrompt, onGenera
                 ))}
               </div>
             )}
-            {m.role === 'assistant' ? <div className="md">{renderMarkdown(m.content)}</div> : m.content}
-            {m.role === 'assistant' &&
-              promptBlocks(m.content).map((block, j) => (
-                <div className="prompt-block" key={j}>
-                  <pre>{readablePrompt(block)}</pre>
-                  <div className="row">
-                    <button className="btn btn-small btn-primary" onClick={() => onGenerate(block)}>
-                      ⚡ Generate
-                    </button>
-                    <button
-                      className="btn btn-small"
-                      onClick={() => onUsePrompt(template.trim() ? `${template.trim()}\n\n${block}` : block)}
-                    >
-                      Append
-                    </button>
+            {m.role === 'assistant' ? (
+              promptSegments(m.content).map((seg, j) => {
+                if (seg.block === undefined) return <div className="md" key={j}>{renderMarkdown(seg.text)}</div>;
+                // Applied prompts are line-split exactly like the display, so
+                // they read and edit well once they land in the prompt area.
+                const readable = readablePrompt(seg.block);
+                return (
+                  <div className="prompt-block" key={j}>
+                    <pre>{readable}</pre>
+                    <div className="row">
+                      <button className="btn btn-small btn-primary" onClick={() => onGenerate(readable)}>
+                        ⚡ Generate
+                      </button>
+                      <button
+                        className="btn btn-small"
+                        onClick={() => onUsePrompt(template.trim() ? `${template.trim()}\n\n${readable}` : readable)}
+                      >
+                        Append
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })
+            ) : (
+              m.content
+            )}
           </div>
         ))}
         {busy && <div className="bubble assistant muted">Designing…</div>}
@@ -374,7 +398,9 @@ export default function PromptDesigner({ template, images, onUsePrompt, onGenera
             className="btn btn-small"
             disabled={busy}
             onClick={() =>
-              send(`Suggest three distinct creative variations of this prompt, each in its own \`\`\`prompt block:\n\n${template}`)
+              send(
+                `Suggest three distinct creative variations of this prompt, each a meaningfully different take (lighting, palette, style, composition or mood — whatever fits best). Open each variation with a short one-line description in bold naming what makes it different, on its own line above the block, then give the full prompt in its own \`\`\`prompt block. Keep any {{variables}} and @image mentions exactly as they are:\n\n${template}`
+              )
             }
           >
             ✦ Variations
