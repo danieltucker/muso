@@ -16,9 +16,10 @@ Built to be used on your desktop **and your phone** from the same Wi-Fi network.
   prompt, so “make it more Ansel Adams” just works — no need to resend it.
   Attach images (✚ from your device, ▣ from your reference images, drag &
   drop or just paste one) and ask
-  for a prompt based on what they show. Suggestions land in the editor
-  split into readable lines, and ✦ Variations returns three takes, each
-  with a one-line label so the differences are obvious. Replies render as
+  for a prompt based on what they show. Suggestions land in the editor as
+  short paragraphs (subject/scene, lighting/mood, composition/style), and
+  ✦ Variations returns three takes, each with a one-line label so the
+  differences are obvious. Replies render as
   formatted text (bold, lists, code), and conversations are **saved per
   account** — reopen any of them from the History button (text is kept;
   attachments are not).

@@ -43,20 +43,17 @@ function promptSegments(content: string): Segment[] {
   return out;
 }
 
-/** Display-only: break a prompt into readable lines — at sentence ends, or
-    into comma clauses (grouped to ~60 chars) when it is one long sentence.
-    Applying the prompt always uses the untouched block. */
-function readablePrompt(block: string): string {
-  const afterSentences = block.replace(/([.!?])\s+/g, '$1\n');
-  if (afterSentences.split('\n').filter((l) => l.trim()).length > 1) return afterSentences;
-  if (block.length <= 100) return block;
-  const lines: string[] = [];
-  for (const clause of block.split(/,\s+/)) {
-    const last = lines.length ? lines[lines.length - 1] : null;
-    if (last !== null && `${last}, ${clause}`.length <= 60) lines[lines.length - 1] = `${last}, ${clause}`;
-    else lines.push(clause);
-  }
-  return lines.join('\n');
+/** Prompt text is normalized, never re-wrapped: the model structures each
+    prompt into short paragraphs separated by blank lines (see the system
+    prompt), and applying it keeps that structure exactly. No artificial
+    line moves — paragraph breaks are semantic, only the model knows them. */
+function tidyPrompt(block: string): string {
+  return block
+    .split('\n')
+    .map((l) => l.trim())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
 export default function PromptDesigner({ template, images, onUsePrompt, onGenerate, notify }: Props) {
@@ -170,6 +167,9 @@ export default function PromptDesigner({ template, images, onUsePrompt, onGenera
     }
     lines.push(
       'When you propose a concrete rewritten prompt, wrap the final prompt in a fenced code block labeled `prompt` so it can be applied with one tap. Keep explanations outside the block brief. When offering multiple variations, open each with a short bold one-line label saying what makes it different, directly above its block.'
+    );
+    lines.push(
+      'Write every prompt as 2–4 short paragraphs separated by blank lines, grouped by purpose — for example: subject and scene; then lighting, color and mood; then composition, camera and style. Never break lines mid-sentence; the blank line between paragraphs is the only break a prompt should contain.'
     );
     return lines.join('\n');
   }
@@ -343,19 +343,19 @@ export default function PromptDesigner({ template, images, onUsePrompt, onGenera
             {m.role === 'assistant' ? (
               promptSegments(m.content).map((seg, j) => {
                 if (seg.block === undefined) return <div className="md" key={j}>{renderMarkdown(seg.text)}</div>;
-                // Applied prompts are line-split exactly like the display, so
-                // they read and edit well once they land in the prompt area.
-                const readable = readablePrompt(seg.block);
+                // Display and Apply both use the model's paragraph structure,
+                // only whitespace-normalized — nothing is moved between lines.
+                const tidy = tidyPrompt(seg.block);
                 return (
                   <div className="prompt-block" key={j}>
-                    <pre>{readable}</pre>
+                    <pre>{tidy}</pre>
                     <div className="row">
-                      <button className="btn btn-small btn-primary" onClick={() => onGenerate(readable)}>
+                      <button className="btn btn-small btn-primary" onClick={() => onGenerate(tidy)}>
                         ⚡ Generate
                       </button>
                       <button
                         className="btn btn-small"
-                        onClick={() => onUsePrompt(template.trim() ? `${template.trim()}\n\n${readable}` : readable)}
+                        onClick={() => onUsePrompt(template.trim() ? `${template.trim()}\n\n${tidy}` : tidy)}
                       >
                         Append
                       </button>
@@ -387,7 +387,7 @@ export default function PromptDesigner({ template, images, onUsePrompt, onGenera
             disabled={busy}
             onClick={() =>
               send(
-                `Please improve this image-generation prompt — make it more vivid and specific while keeping its meaning. Keep any {{variables}} and @image mentions exactly as they are:\n\n${template}`
+                `Please improve this image-generation prompt — make it more vivid and specific while keeping its meaning. Structure the result as 2–4 short paragraphs separated by blank lines (subject/scene, lighting/mood, composition/style). Keep any {{variables}} and @image mentions exactly as they are:\n\n${template}`
               )
             }
           >
@@ -399,7 +399,7 @@ export default function PromptDesigner({ template, images, onUsePrompt, onGenera
             disabled={busy}
             onClick={() =>
               send(
-                `Suggest three distinct creative variations of this prompt, each a meaningfully different take (lighting, palette, style, composition or mood — whatever fits best). Open each variation with a short one-line description in bold naming what makes it different, on its own line above the block, then give the full prompt in its own \`\`\`prompt block. Keep any {{variables}} and @image mentions exactly as they are:\n\n${template}`
+                `Suggest three distinct creative variations of this prompt, each a meaningfully different take (lighting, palette, style, composition or mood — whatever fits best). Open each variation with a short one-line description in bold naming what makes it different, on its own line above the block, then give the full prompt in its own \`\`\`prompt block, written as 2–4 short paragraphs separated by blank lines. Keep any {{variables}} and @image mentions exactly as they are:\n\n${template}`
               )
             }
           >
