@@ -90,6 +90,8 @@ function normalizeHistoryEntry(entry) {
     description: String(entry.description ?? ''),
     category: String(entry.category ?? ''),
     nsfw: Boolean(entry.nsfw),
+    // Private generations show in the gallery to their owner only.
+    private: Boolean(entry.private),
     views: count(entry.views),
     downloads: count(entry.downloads),
     clicks: count(entry.clicks),
@@ -332,6 +334,7 @@ export const store = {
     if (patch.description !== undefined) entry.description = String(patch.description).slice(0, 500);
     if (patch.category !== undefined) entry.category = String(patch.category).slice(0, 60);
     if (patch.nsfw !== undefined) entry.nsfw = Boolean(patch.nsfw);
+    if (patch.private !== undefined) entry.private = Boolean(patch.private);
     writeJSON(FILES.history, history);
     return entry;
   },

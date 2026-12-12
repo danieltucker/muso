@@ -93,6 +93,14 @@ export default function App() {
   const [designerOpen, setDesignerOpen] = useState(false);
   const [designerKey, setDesignerKey] = useState(0);
   const [generating, setGenerating] = useState(false);
+  // Generate-privately preference — remembered per device (localStorage).
+  const [genPrivate, setGenPrivate] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('muso-gen-private') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [me, setMe] = useState<User | null>(null);
   const [openMode, setOpenMode] = useState(false);
   const [signupOpen, setSignupOpen] = useState(true);
@@ -288,6 +296,7 @@ export default function App() {
           template: tpl,
           images: readyImages.filter((img) => img.data).map(({ mime, data }) => ({ mime, data })),
           params,
+          private: genPrivate,
         });
         setCurrent(entry);
         setHistory((h) => [entry, ...h]);
@@ -304,12 +313,41 @@ export default function App() {
         setGenerating(false);
       }
     },
-    [params, generating, variables, images, isMobile, notify, classifyEntry]
+    [params, generating, variables, images, isMobile, notify, classifyEntry, genPrivate]
   );
 
   const generate = useCallback(() => {
     void runGenerate(template);
   }, [runGenerate, template]);
+
+  /** Remember the generate-privately choice for next time. */
+  const toggleGenPrivate = useCallback(() => {
+    setGenPrivate((p) => {
+      const next = !p;
+      try {
+        localStorage.setItem('muso-gen-private', next ? '1' : '0');
+      } catch {
+        // private mode — the choice just won't persist
+      }
+      return next;
+    });
+  }, []);
+
+  /** Flip an entry's gallery privacy (owner or admin — the server enforces). */
+  const togglePrivate = useCallback(
+    async (entry: HistoryEntry) => {
+      const next = !entry.private;
+      try {
+        const { entry: updated } = await api.setPrivate(entry.id, next);
+        setHistory((h) => h.map((e) => (e.id === updated.id ? updated : e)));
+        setCurrent((c) => (c?.id === updated.id ? updated : c));
+        notify(next ? 'Now private — only you see it in the library' : 'Now public');
+      } catch (e) {
+        notify((e as Error).message, 'error');
+      }
+    },
+    [notify]
+  );
 
   const toggleSave = useCallback(
     async (entry: HistoryEntry) => {
@@ -582,6 +620,7 @@ export default function App() {
               onUseAsReference={() => {}}
               onDelete={() => {}}
               canDelete={() => false}
+              onTogglePrivate={() => {}}
               loggedIn={false}
             />
           </main>
@@ -709,6 +748,8 @@ export default function App() {
                     onClearRequest={requestClear}
                     generating={generating}
                     canGenerate={Boolean(params) && Boolean(template.trim())}
+                    genPrivate={genPrivate}
+                    onToggleGenPrivate={toggleGenPrivate}
                     recentTick={recentTick}
                     params={params}
                     onParamsChange={setParams}
@@ -742,6 +783,7 @@ export default function App() {
                 onUseAsReference={useAsReference}
                 onDelete={deleteHistory}
                 canDelete={canDeleteEntry}
+                onTogglePrivate={togglePrivate}
                 isAdmin={isAdmin}
                 onSetMeta={setEntryMeta}
                 onMakeVariant={makeVariant}

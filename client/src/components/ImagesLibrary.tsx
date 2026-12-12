@@ -36,6 +36,8 @@ interface Props {
   onDelete: (id: string) => void;
   /** the library is shared; deleting is owner/admin-only */
   canDelete: (entry: HistoryEntry) => boolean;
+  /** flip gallery privacy (owner/admin-only, same rule as canDelete) */
+  onTogglePrivate: (entry: HistoryEntry) => void;
   /** signed-out visitors browse only — curation (votes, saves, prompt/reference
       actions) needs an account */
   loggedIn?: boolean;
@@ -112,6 +114,7 @@ export default function ImagesLibrary({
   onUseAsReference,
   onDelete,
   canDelete,
+  onTogglePrivate,
   loggedIn = true,
   isAdmin = false,
   onSetMeta,
@@ -762,7 +765,13 @@ export default function ImagesLibrary({
                       ✦
                     </span>
                   )}
-                  {badge && <span className="gallery-badge">{badge}</span>}
+                  {entry.private ? (
+                    <span className="gallery-badge gallery-badge-private" title="Private — only you see this image in the library">
+                      🔒 Private
+                    </span>
+                  ) : (
+                    badge && <span className="gallery-badge">{badge}</span>
+                  )}
                   {isPhoneShaped(entry) && (
                     <span className="gallery-badge gallery-badge-mobile" title="Phone-shaped (mobile) image">
                       📱 Mobile
@@ -998,6 +1007,20 @@ export default function ImagesLibrary({
                       : mobileVariantOf(lightboxEntry)
                         ? '📱 Mobile variant'
                         : '📱 Make mobile variant'}
+                  </button>
+                )}
+                {/* Privacy follows the delete rule: owner or admin only. */}
+                {canDelete(lightboxEntry) && (
+                  <button
+                    className="btn btn-small"
+                    onClick={() => onTogglePrivate(lightboxEntry)}
+                    title={
+                      lightboxEntry.private
+                        ? 'Make public — everyone sees it in the library'
+                        : 'Make private — only you see it in the library (direct links still work)'
+                    }
+                  >
+                    {lightboxEntry.private ? '🌐 Make public' : '🔒 Make private'}
                   </button>
                 )}
                 {canDelete(lightboxEntry) && (

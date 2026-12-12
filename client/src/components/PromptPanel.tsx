@@ -29,6 +29,9 @@ interface Props {
   onClearRequest: () => void;
   generating: boolean;
   canGenerate: boolean;
+  /** generate new images privately (owner-only in the gallery) */
+  genPrivate: boolean;
+  onToggleGenPrivate: () => void;
   /** bumped by the app after each generation so the recent list refreshes */
   recentTick: number;
   params: GenParams;
@@ -53,6 +56,8 @@ export default function PromptPanel({
   onClearRequest,
   generating,
   canGenerate,
+  genPrivate,
+  onToggleGenPrivate,
   recentTick,
   params,
   onParamsChange,
@@ -275,14 +280,28 @@ export default function PromptPanel({
           </p>
         )}
 
-        <button
-          className="btn btn-primary generate-btn"
-          onClick={onGenerate}
-          disabled={generating || !canGenerate}
-          style={{ marginTop: 12 }}
-        >
-          {generating ? 'Generating…' : 'Generate'}
-        </button>
+        <div className="gen-row">
+          <button
+            className="btn btn-primary generate-btn"
+            onClick={onGenerate}
+            disabled={generating || !canGenerate}
+          >
+            {generating ? 'Generating…' : 'Generate'}
+          </button>
+          <button
+            type="button"
+            className={`btn btn-small gen-private ${genPrivate ? 'active' : ''}`}
+            onClick={onToggleGenPrivate}
+            aria-pressed={genPrivate}
+            title={
+              genPrivate
+                ? 'Private is ON — new images only show to you in the library (direct links and admins still reach them). Click for public.'
+                : 'Click to generate privately — new images only show to you in the library (direct links and admins still reach them).'
+            }
+          >
+            {genPrivate ? '🔒 Private' : '🌐 Public'}
+          </button>
+        </div>
 
         <div className="row" style={{ marginTop: 10 }}>
           <button

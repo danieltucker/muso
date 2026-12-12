@@ -77,6 +77,13 @@ Built to be used on your desktop **and your phone** from the same Wi-Fi network.
   model judges to be adult content gets an **NSFW flag**. When the model
   files something wrong, **admins can correct it**: open the image and use
   “✎ Edit tags & category”.
+- **Private generations** — flip the 🌐 Public / 🔒 toggle next to Generate to
+  keep a new image out of the shared gallery: private images show **only to
+  you** there (with a 🔒 badge), while anyone holding a direct link
+  (`…#images?img=<id>`) can still open it and admins can still see it in the
+  panel. Owners and admins can flip the switch from the lightbox too, mobile
+  variants inherit their source's privacy, and the choice is remembered on
+  your device.
 - **Sorting, views & analytics** — sort by newest, oldest, most downloaded, top
   rated, most viewed or most opened; switch between a small grid, a large grid
   and a details column with per-image stats. Views, downloads and opens are

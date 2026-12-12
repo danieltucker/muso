@@ -78,6 +78,9 @@ export interface HistoryEntry {
   category: string;
   /** flagged by the assistant model as adult content */
   nsfw: boolean;
+  /** private generations show in the gallery to their owner only; direct
+      links and admins still reach them */
+  private?: boolean;
   /** analytics counters (optional for entries predating tracking) */
   views?: number;
   downloads?: number;

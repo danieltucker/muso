@@ -455,7 +455,7 @@ app.post(
   requireAuth,
   creditGuard(30),
   wrap(async (req, res) => {
-    const { prompt, template, images = [], params = {} } = req.body || {};
+    const { prompt, template, images = [], params = {}, private: makePrivate = false } = req.body || {};
 
     if (!prompt || !String(prompt).trim()) throw new ApiError(400, 'Prompt is empty — write something first.');
     if (images.length > 14) throw new ApiError(400, 'At most 14 reference images are supported.');
@@ -487,6 +487,7 @@ app.post(
       images: files,
       cost: result.cost,
       userId: req.user?.id || null,
+      private: Boolean(makePrivate),
     };
     store.addHistory(entry);
 
@@ -557,10 +558,13 @@ app.put('/api/settings', requireAuth, (req, res) => {
 // Paginated so huge libraries never load at once. Newest first; the client
 // walks older pages with offset. The library is public: signed-out visitors
 // browse it too (browsing is free — generating and curating need an account).
+// Private generations are the exception: they list only for their owner
+// (direct links via /api/history/:id and the admin panel still reach them).
 app.get('/api/history', (req, res) => {
   const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 100));
   const offset = Math.max(0, Number(req.query.offset) || 0);
-  const all = store.listHistory();
+  const viewer = req.user;
+  const all = store.listHistory().filter((h) => !h.private || (viewer && h.userId === viewer.id));
   res.json({
     history: all.slice(offset, offset + limit).map((h) => redactCost(h, req)),
     total: all.length,
@@ -573,11 +577,20 @@ app.get('/api/history/:id', (req, res) => {
   res.json({ entry: redactCost(entry, req) });
 });
 
-// The only field written through this route is the shared ★ Saved flag;
-// metadata (tags, description, category) is set server-side by tagging.
+// Two fields are writable here: the shared ★ Saved flag (shared curation —
+// any signed-in user may set it) and the 🔒 private flag (ownership intel —
+// only the owner or an admin may change it). Metadata (tags, description,
+// category) is set server-side by tagging.
 app.put('/api/history/:id', requireAuth, (req, res) => {
+  const body = req.body || {};
   if (!historyEntry(req, req.params.id)) throw new ApiError(404, 'History entry not found.');
-  const entry = store.updateHistory(req.params.id, { saved: Boolean(req.body?.saved) });
+  if (body.private !== undefined && !editableHistoryEntry(req, req.params.id)) {
+    throw new ApiError(404, 'History entry not found.');
+  }
+  const patch = {};
+  if (body.saved !== undefined) patch.saved = Boolean(body.saved);
+  if (body.private !== undefined) patch.private = Boolean(body.private);
+  const entry = store.updateHistory(req.params.id, patch);
   if (!entry) throw new ApiError(404, 'History entry not found.');
   res.json({ entry: redactCost(entry, req) });
 });
@@ -786,9 +799,12 @@ app.post(
       cost: result.cost,
       userId: req.user?.id || null,
       variantOf: source.id,
+      // A variant inherits the source's privacy.
+      private: Boolean(source.private),
     };
     store.addHistory(entry);
-    res.json({ entry });
+    // redactCost: spend stays admin-only like every other entry response.
+    res.json({ entry: redactCost(entry, req) });
   })
 );
 

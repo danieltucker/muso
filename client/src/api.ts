@@ -49,6 +49,8 @@ export const api = {
     template?: string;
     images: { mime: string; data: string }[];
     params: GenParams;
+    /** generate privately — only you see it in the gallery */
+    private?: boolean;
   }) => request<{ entry: HistoryEntry }>('/api/generate', { method: 'POST', body: JSON.stringify(body) }),
 
   listPrompts: () => request<{ prompts: SavedPrompt[] }>('/api/prompts'),
@@ -158,6 +160,13 @@ export const api = {
 
   setSaved: (id: string, saved: boolean) =>
     request<{ entry: HistoryEntry }>(`/api/history/${id}`, { method: 'PUT', body: JSON.stringify({ saved }) }),
+
+  /** Toggle gallery privacy — owner or admin only (server enforces). */
+  setPrivate: (id: string, priv: boolean) =>
+    request<{ entry: HistoryEntry }>(`/api/history/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify({ private: priv }),
+    }),
 
   recordImageEvent: (id: string, event: 'view' | 'download' | 'click') =>
     request<{ entry: HistoryEntry }>(`/api/history/${id}/event`, {

@@ -274,7 +274,7 @@ export default function AdminPanel({ notify, me }: Props) {
                                     <button
                                       key={h.id}
                                       className="admin-mini-tile"
-                                      title={`${h.prompt.slice(0, 160)} — click to zoom`}
+                                      title={`${h.private ? 'Private — ' : ''}${h.prompt.slice(0, 160)} — click to zoom`}
                                       onClick={() => setZoom({ url: h.images[0].url, name: h.prompt.slice(0, 60) })}
                                     >
                                       <img
@@ -283,6 +283,7 @@ export default function AdminPanel({ notify, me }: Props) {
                                         loading="lazy"
                                         decoding="async"
                                       />
+                                      {h.private && <span className="admin-mini-lock">🔒</span>}
                                     </button>
                                   ) : null
                                 )}
