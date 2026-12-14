@@ -83,7 +83,8 @@ Built to be used on your desktop **and your phone** from the same Wi-Fi network.
   (`…#images?img=<id>`) can still open it and admins can still see it in the
   panel. Owners and admins can flip the switch from the lightbox too, mobile
   variants inherit their source's privacy, and the choice is remembered on
-  your device.
+  your device. Clicking the Musō mark at the top left always brings you back
+  here.
 - **Sorting, views & analytics** — sort by newest, oldest, most downloaded, top
   rated, most viewed or most opened; switch between a small grid, a large grid
   and a details column with per-image stats. Views, downloads and opens are

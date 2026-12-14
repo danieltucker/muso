@@ -652,13 +652,20 @@ export default function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <div className="brand">
+        {/* The mark doubles as a home button: one tap back to the image
+            library from wherever you are. */}
+        <button
+          className="brand"
+          onClick={() => setTab('images')}
+          title="Go to the image library"
+          aria-label="Musō — go to the image library"
+        >
           <span className="brand-mark">夢</span>
           <span className="brand-text">
             <span className="brand-name">Musō</span>
             <span className="brand-tag">moo-SOH · “reverie, daydream” · 夢想</span>
           </span>
-        </div>
+        </button>
         {!isMobile && (
           <nav className="maintabs" aria-label="Main navigation">
             {navTabs.map((t) => (

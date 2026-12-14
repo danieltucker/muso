@@ -116,6 +116,28 @@ code {
   min-width: 0;
 }
 
+/* In the signed-in shell the brand is a button (back to the library) —
+   strip the browser chrome and give it a clear hover/focus affordance. */
+button.brand {
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 8px;
+}
+button.brand:hover .brand-name {
+  color: var(--accent);
+}
+button.brand:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
 .brand-mark {
   font-family: 'Hiragino Mincho ProN', 'Yu Mincho', 'Noto Serif JP', serif;
   color: var(--accent);
