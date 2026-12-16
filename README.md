@@ -117,9 +117,23 @@ Built to be used on your desktop **and your phone** from the same Wi-Fi network.
   daily actives) and per-user spend; **Users** (create accounts, reset
   passwords, ban/unban, and expand any user to see their generated images,
   reference uploads and IP addresses); **References** (screen, re-screen,
-  restore, delete — click any thumbnail to zoom); and **Categories**. Every
-  uploaded reference image is screened for NSFW content on upload; flagged
-  uploads raise an alert.
+  restore, delete — click any thumbnail to zoom); **Categories**; and
+  **Keys**. Every uploaded reference image is screened for NSFW content on
+  upload; flagged uploads raise an alert.
+- **API keys in the admin panel** — **Admin → Keys** stores two OpenRouter
+  keys on the server: one for **image generation** and one for **chat**
+  (prompt designer, tagging, reference screening). A lane set there overrides
+  the `OPENROUTER_API_KEY` from `.env`; unset lanes fall back to it. Keys are
+  write-only through the API — the panel only ever shows a masked tail
+  (`••••ab12`) — and live in the data directory, never in the image or repo.
+- **Findable wallpapers (SEO)** — every public, non-NSFW image gets a
+  server-rendered page at `/wallpaper/<id>` with a descriptive title, meta
+  description, Open Graph/Twitter cards and structured data, so search
+  engines can index the library itself (the app shell is a SPA). `robots.txt`
+  and `sitemap.xml` (including image entries) are served, the home page gets
+  absolute canonical/OG tags, and gallery images carry real alt text. The
+  lightbox has a **⧉ Wallpaper page** button for a shareable link. Private
+  and flagged images stay out of the sitemap and are marked `noindex`.
 - **Phone-friendly** — responsive layout with bottom navigation, installable as a
   PWA (Add to Home Screen). On phones the image stage and the composer scroll
   together as one flow, and the designer's suggested prompts carry a **⚡
@@ -135,7 +149,8 @@ Built to be used on your desktop **and your phone** from the same Wi-Fi network.
 ```bash
 cd ~/dev/muso
 cp .env.example .env
-# edit .env: paste OPENROUTER_API_KEY, pick your IMAGE_MODEL / ASSISTANT_MODEL
+# edit .env: paste OPENROUTER_API_KEY (or skip it and set keys in Admin → Keys
+# after your first sign-in), pick your IMAGE_MODEL / ASSISTANT_MODEL
 npm install
 ```
 
@@ -186,7 +201,7 @@ Or in **Dockhand**: create a stack from the Git repo `danieltucker/muso`, and se
 
 | Variable              | Required | Default                          | Purpose                          |
 | --------------------- | -------- | -------------------------------- | -------------------------------- |
-| `OPENROUTER_API_KEY`  | yes      | —                                | Powers generation + designer     |
+| `OPENROUTER_API_KEY`  | no*      | —                                | Fallback key; *required unless set in Admin → Keys |
 | `IMAGE_MODEL`         | no       | `google/gemini-nano-banana-3`    | Image generation model           |
 | `ASSISTANT_MODEL`     | no       | `anthropic/claude-sonnet-4.5`    | Prompt designer model            |
 | `ADMIN_KEY`           | no       | —                                | Admin API access without a login |
@@ -198,9 +213,10 @@ Or in **Dockhand**: create a stack from the Git repo `danieltucker/muso`, and se
 | `PORT`                | no       | `5180`                           | Listen port inside the container |
 
 **Storage** — everything persistent lives in `/app/server/data` (generated
-images, reference images, prompt library, variables, settings, history). The
-compose file mounts it as the `muso-data` volume; back that volume up to keep
-your library. The image itself is stateless.
+images, reference images, prompt library, variables, settings, history, and
+`keys.json` holding admin-set API keys). The compose file mounts it as the
+`muso-data` volume; back that volume up to keep your library — and treat it as
+secret material, since it contains the keys. The image itself is stateless.
 
 **Updating** — push changes to GitHub and let Dockhand pull/rebuild (its Git
 integration), or run `docker compose up -d --build` on the host.

@@ -24,6 +24,7 @@ import {
   screenReference,
 } from './lib/openrouter.js';
 import { parseDimensions } from './lib/imagedims.js';
+import { originOf, isIndexable, wallpaperPageHtml, sitemapXml, injectHomeMeta } from './lib/seo.js';
 import {
   hashPassword,
   verifyPassword,
@@ -1043,6 +1044,34 @@ const thumbRoute = (srcDir, outDir) =>
 app.get('/api/thumb/generated/:file', thumbRoute(GENERATED_DIR, GENERATED_THUMBS_DIR));
 app.get('/api/thumb/references/:file', thumbRoute(REFERENCES_DIR, REFERENCES_THUMBS_DIR));
 
+// ── SEO: crawlable surface for a client-rendered app ────────────────────────
+// The SPA is invisible to crawlers, so the indexable pages live here:
+// robots.txt, a sitemap of every public wallpaper, and a server-rendered
+// page per image (/wallpaper/<id>) with title, description, OG tags and
+// JSON-LD. Private and NSFW entries still render (direct links keep working)
+// but are marked noindex and kept out of the sitemap.
+
+app.get('/robots.txt', (req, res) => {
+  res.type('text/plain').send(`User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: ${originOf(req)}/sitemap.xml\n`);
+});
+
+app.get('/sitemap.xml', (req, res) => {
+  res.type('application/xml').send(sitemapXml(store.listHistory(), originOf(req)));
+});
+
+app.get('/wallpaper/:id', (req, res) => {
+  const entry = store.listHistory().find((h) => h.id === req.params.id);
+  if (!entry || !entry.images?.[0]?.file) {
+    return res
+      .status(404)
+      .type('html')
+      .send('<!doctype html><meta charset="utf-8"><title>Not found — Musō</title><p>That wallpaper no longer exists. <a href="/">Back to Musō</a></p>');
+  }
+  // Private generations and NSFW flags stay out of search indexes.
+  if (!isIndexable(entry)) res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  res.type('html').send(wallpaperPageHtml(entry, originOf(req), { noindex: !isIndexable(entry) }));
+});
+
 // ── Static: generated images, references + built client ─────────────────────
 
 fs.mkdirSync(GENERATED_DIR, { recursive: true });
@@ -1050,7 +1079,24 @@ fs.mkdirSync(REFERENCES_DIR, { recursive: true });
 app.use('/generated', express.static(GENERATED_DIR, { maxAge: '7d', immutable: true }));
 app.use('/references', express.static(REFERENCES_DIR, { maxAge: '7d', immutable: true }));
 
+// The built shell is cached and re-read only when it changes on disk.
+let shellCache = { mtimeMs: -1, html: '' };
+function readShell() {
+  const file = path.join(CLIENT_DIST, 'index.html');
+  const mtimeMs = fs.statSync(file).mtimeMs;
+  if (mtimeMs !== shellCache.mtimeMs) shellCache = { mtimeMs, html: fs.readFileSync(file, 'utf8') };
+  return shellCache.html;
+}
+
 if (fs.existsSync(CLIENT_DIST)) {
+  // Home gets absolute canonical/OG tags injected per request (the static
+  // shell can't know the deployment's origin), with the newest public image
+  // as the share/OG preview.
+  app.get('/', (req, res) => {
+    const preview = store.listHistory().find((e) => isIndexable(e) && !e.variantOf);
+    const ogImage = preview ? `${originOf(req)}/generated/${encodeURIComponent(preview.images[0].file)}` : '';
+    res.type('html').send(injectHomeMeta(readShell(), originOf(req), ogImage));
+  });
   app.use(express.static(CLIENT_DIST));
   app.get(/^\/(?!api|generated).*/, (req, res) => {
     res.sendFile(path.join(CLIENT_DIST, 'index.html'));

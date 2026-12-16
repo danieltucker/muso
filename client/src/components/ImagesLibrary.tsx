@@ -671,7 +671,7 @@ export default function ImagesLibrary({
                   <img
                     className="detail-thumb"
                     src={thumbUrl(first.url, 'generated')}
-                    alt=""
+                    alt={entry.description || entry.prompt.replace(/\s+/g, ' ').slice(0, 120)}
                     loading="lazy"
                     decoding="async"
                     onClick={() => openImage(entry)}
@@ -753,7 +753,12 @@ export default function ImagesLibrary({
                   onClick={() => openImage(entry)}
                   title={entry.description || entry.prompt.slice(0, 200)}
                 >
-                  <img src={thumbUrl(first.url, 'generated')} loading="lazy" decoding="async" alt="" />
+                  <img
+                    src={thumbUrl(first.url, 'generated')}
+                    loading="lazy"
+                    decoding="async"
+                    alt={entry.description || entry.prompt.replace(/\s+/g, ' ').slice(0, 120)}
+                  />
                   {entry.saved && <span className="gallery-star">★</span>}
                   {entry.nsfw && (
                     <span className="nsfw-badge" title="Flagged as adult content by the assistant model">
@@ -846,7 +851,10 @@ export default function ImagesLibrary({
             ✕
           </button>
           <div className="lightbox-inner" onClick={(e) => e.stopPropagation()}>
-            <img src={lightboxEntry.images[0].url} alt="" />
+            <img
+              src={lightboxEntry.images[0].url}
+              alt={lightboxEntry.description || lightboxEntry.prompt.replace(/\s+/g, ' ').slice(0, 120)}
+            />
             {lightboxEntry.nsfw && (
               <p className="note" style={{ color: 'var(--danger)', margin: 0 }}>
                 ⚠ Flagged as adult content by the assistant model.
@@ -975,6 +983,16 @@ export default function ImagesLibrary({
                   onClick={() => trackDownload(lightboxEntry)}
                 >
                   Download
+                </a>
+                {/* Shareable, crawlable page for this wallpaper (SEO surface). */}
+                <a
+                  className="btn btn-small"
+                  href={`/wallpaper/${encodeURIComponent(lightboxEntry.id)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  title="Open the shareable wallpaper page"
+                >
+                  ⧉ Wallpaper page
                 </a>
                 {loggedIn && (
                   <button
