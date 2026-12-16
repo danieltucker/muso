@@ -4,7 +4,7 @@ import { timeAgo } from '../lib/recents';
 import { thumbUrl } from '../lib/thumb';
 import { AreaChart, BarsChart } from './AdminCharts';
 import ImageViewer from './ImageViewer';
-import type { AdminAnalytics, AdminState, AdminUserActivity, Notify, User } from '../types';
+import type { AdminAnalytics, AdminKeyStatus, AdminState, AdminUserActivity, Notify, User } from '../types';
 
 interface Props {
   notify: Notify;
@@ -12,13 +12,26 @@ interface Props {
   me: User;
 }
 
-type AdminTabId = 'overview' | 'users' | 'references' | 'categories';
+type AdminTabId = 'overview' | 'users' | 'references' | 'categories' | 'keys';
+
+const KEY_LANES = {
+  image: {
+    label: 'Image generation key',
+    desc: 'Pays for every generation, mobile variants included.',
+  },
+  chat: {
+    label: 'Chat & designer key',
+    desc: 'Pays for the prompt designer, auto-tagging and reference screening.',
+  },
+} as const;
 
 export default function AdminPanel({ notify, me }: Props) {
   const [tab, setTab] = useState<AdminTabId>('overview');
   const [state, setState] = useState<AdminState | null>(null);
   const [users, setUsers] = useState<User[]>([]);
   const [analytics, setAnalytics] = useState<AdminAnalytics | null>(null);
+  const [keyStatus, setKeyStatus] = useState<AdminKeyStatus | null>(null);
+  const [keyInputs, setKeyInputs] = useState<{ image: string; chat: string }>({ image: '', chat: '' });
   const [busy, setBusy] = useState(false);
   const [newCategory, setNewCategory] = useState('');
   const [newUser, setNewUser] = useState<{ username: string; password: string; role: 'admin' | 'user' }>({
@@ -36,10 +49,11 @@ export default function AdminPanel({ notify, me }: Props) {
 
   const load = useCallback(async () => {
     try {
-      const [s, u, a] = await Promise.all([api.adminState(), api.adminUsers(), api.adminAnalytics()]);
+      const [s, u, a, k] = await Promise.all([api.adminState(), api.adminUsers(), api.adminAnalytics(), api.adminKeys()]);
       setState(s);
       setUsers(u.users);
       setAnalytics(a);
+      setKeyStatus(k);
     } catch (e) {
       notify((e as Error).message, 'error');
     }
@@ -106,6 +120,7 @@ export default function AdminPanel({ notify, me }: Props) {
     { id: 'users', label: 'Users', count: users.length },
     { id: 'references', label: 'References', count: state?.references.length },
     { id: 'categories', label: 'Categories' },
+    { id: 'keys', label: 'Keys' },
   ];
 
   return (
@@ -553,6 +568,83 @@ export default function AdminPanel({ notify, me }: Props) {
               Add
             </button>
           </div>
+        </section>
+      )}
+
+      {tab === 'keys' && (
+        <section className="admin-section">
+          <h3 className="admin-heading">OpenRouter keys</h3>
+          <p className="note">
+            One key per job: the <strong>image</strong> key pays for generations, the <strong>chat</strong> key pays
+            for the prompt designer, tagging and reference screening. Lanes you don’t set here fall back to{' '}
+            <code>OPENROUTER_API_KEY</code> from <code>.env</code>
+            {keyStatus?.envFallback ? ' (currently set)' : ' (currently unset)'}. Keys are stored server-side and are
+            never shown again — only a masked tail is.
+          </p>
+          {(Object.keys(KEY_LANES) as (keyof typeof KEY_LANES)[]).map((lane) => {
+            const status = keyStatus?.[lane];
+            const value = keyInputs[lane];
+            const meta = KEY_LANES[lane];
+            return (
+              <div className="admin-form-card" key={lane}>
+                <h4 className="admin-subheading">{meta.label}</h4>
+                <p className="note">{meta.desc}</p>
+                <div className="row" style={{ marginBottom: 8 }}>
+                  {status?.source === 'admin' ? (
+                    <span className="chip accent" title="Set here in the admin panel">
+                      panel · {status.hint}
+                    </span>
+                  ) : status?.source === 'env' ? (
+                    <span className="chip" title="Falling back to OPENROUTER_API_KEY from .env">
+                      .env · {status.hint}
+                    </span>
+                  ) : (
+                    <span className="chip danger">not set</span>
+                  )}
+                  {status?.source === 'admin' && (
+                    <button
+                      className="btn btn-small btn-ghost"
+                      disabled={busy}
+                      title="Remove the panel key and use the .env fallback again"
+                      onClick={() =>
+                        void act(async () => {
+                          await api.adminSetKeys({ [lane]: null });
+                          notify(`${meta.label} cleared — using .env again`);
+                        })
+                      }
+                    >
+                      Use .env
+                    </button>
+                  )}
+                </div>
+                <div className="row">
+                  <input
+                    type="password"
+                    value={value}
+                    onChange={(e) => setKeyInputs((i) => ({ ...i, [lane]: e.target.value }))}
+                    placeholder={
+                      status?.source === 'env' ? 'Paste a key to override .env (sk-…)' : 'Paste an OpenRouter key (sk-…)'
+                    }
+                    autoComplete="off"
+                    aria-label={meta.label}
+                  />
+                  <button
+                    className="btn btn-small btn-primary"
+                    disabled={busy || value.trim().length < 8}
+                    onClick={() =>
+                      void act(async () => {
+                        await api.adminSetKeys({ [lane]: value.trim() });
+                        setKeyInputs((i) => ({ ...i, [lane]: '' }));
+                        notify(`${meta.label} saved`);
+                      })
+                    }
+                  >
+                    Save
+                  </button>
+                </div>
+              </div>
+            );
+          })}
         </section>
       )}
 

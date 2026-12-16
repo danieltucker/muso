@@ -130,6 +130,21 @@ export interface Health {
   categories: string[];
 }
 
+/** One key lane's status — the key itself never crosses the wire. */
+export interface KeyLaneStatus {
+  /** where the effective key comes from */
+  source: 'admin' | 'env' | 'none';
+  /** masked tail of the effective key (e.g. "••••ab12"), '' when unset */
+  hint: string;
+}
+
+export interface AdminKeyStatus {
+  image: KeyLaneStatus;
+  chat: KeyLaneStatus;
+  /** true when OPENROUTER_API_KEY exists in .env as the fallback */
+  envFallback: boolean;
+}
+
 export interface ReferenceMeta {
   id: string;
   token: string;

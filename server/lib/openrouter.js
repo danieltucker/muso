@@ -25,24 +25,44 @@ export class ApiError extends Error {
 export function openRouterConfig() {
   return {
     baseUrl: (process.env.OPENROUTER_BASE_URL || DEFAULT_BASE_URL).trim().replace(/\/+$/, ''),
-    apiKey: process.env.OPENROUTER_API_KEY || '',
     imageModel: (process.env.IMAGE_MODEL || DEFAULT_IMAGE_MODEL).trim(),
     assistantModel: (process.env.ASSISTANT_MODEL || DEFAULT_ASSISTANT_MODEL).trim(),
   };
 }
 
-async function post(path, body) {
-  const { baseUrl, apiKey } = openRouterConfig();
-  if (!apiKey) {
+// ── API keys: one lane each, admin-managed ─────────────────────────────────
+// 'image' keys pay for /images calls; 'chat' keys pay for /chat/completions
+// (prompt designer, tagging, reference screening). Admins set them in the
+// panel (pushed in via setKeyOverrides); anything unset falls back to the
+// shared OPENROUTER_API_KEY from the environment.
+const laneKeys = { image: '', chat: '' };
+
+export function setKeyOverrides(next) {
+  laneKeys.image = typeof next.image === 'string' ? next.image : '';
+  laneKeys.chat = typeof next.chat === 'string' ? next.chat : '';
+}
+
+/** The effective key for a lane plus where it came from ('admin' | 'env' | ''). */
+export function resolveKey(lane) {
+  const admin = laneKeys[lane] || '';
+  if (admin) return { key: admin, source: 'admin' };
+  const env = (process.env.OPENROUTER_API_KEY || '').trim();
+  return env ? { key: env, source: 'env' } : { key: '', source: '' };
+}
+
+async function post(path, body, lane = 'image') {
+  const { baseUrl } = openRouterConfig();
+  const { key } = resolveKey(lane);
+  if (!key) {
     throw new ApiError(
       400,
-      "Can't generate yet — OPENROUTER_API_KEY isn't set. Add it to the .env file in your muso folder, then restart the server."
+      "Can't generate yet — no API key is configured. Set one in Admin → Keys, or add OPENROUTER_API_KEY to the .env file."
     );
   }
 
   const res = await fetch(`${baseUrl}${path}`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
 
@@ -88,7 +108,7 @@ export async function generateImages({ prompt, images = [], params = {} }) {
   if (seedText !== '' && Number.isFinite(Number(seedText))) body.seed = Math.round(Number(seedText));
 
   // No response_format → inline b64_json. (Signed URLs would expire after 24h.)
-  const resp = await post('/images', body);
+  const resp = await post('/images', body, 'image');
 
   const out = [];
   for (const item of resp.data || []) {
@@ -140,11 +160,15 @@ export async function designPrompt({ system, messages }) {
     }
   }
 
-  const resp = await post('/chat/completions', {
-    model: assistantModel,
-    messages: msgs,
-    max_tokens: ASSISTANT_MAX_TOKENS,
-  });
+  const resp = await post(
+    '/chat/completions',
+    {
+      model: assistantModel,
+      messages: msgs,
+      max_tokens: ASSISTANT_MAX_TOKENS,
+    },
+    'chat'
+  );
   const text = resp.choices?.[0]?.message?.content || '';
   return { text: text.trim(), model: assistantModel };
 }
@@ -206,14 +230,18 @@ export async function classifyImage({ prompt, params = {}, imageDataUrl, categor
       ? ` The "category" value must be exactly one of: ${categories.join(', ')}.`
       : '');
 
-  const resp = await post('/chat/completions', {
-    model: assistantModel,
-    messages: [
-      { role: 'system', content: system },
-      { role: 'user', content },
-    ],
-    max_tokens: ASSISTANT_MAX_TOKENS,
-  });
+  const resp = await post(
+    '/chat/completions',
+    {
+      model: assistantModel,
+      messages: [
+        { role: 'system', content: system },
+        { role: 'user', content },
+      ],
+      max_tokens: ASSISTANT_MAX_TOKENS,
+    },
+    'chat'
+  );
 
   const parsed = parseClassification(resp.choices?.[0]?.message?.content || '', categories);
   if (!parsed) throw new ApiError(502, 'The model did not return valid tagging JSON.');
@@ -223,24 +251,28 @@ export async function classifyImage({ prompt, params = {}, imageDataUrl, categor
 /** Screen a reference image for adult content. Returns { nsfw, description } or null on failure. */
 export async function screenReference({ name, imageDataUrl }) {
   const { assistantModel } = openRouterConfig();
-  const resp = await post('/chat/completions', {
-    model: assistantModel,
-    max_tokens: ASSISTANT_MAX_TOKENS,
-    messages: [
-      {
-        role: 'system',
-        content:
-          'You screen user-uploaded reference images in a personal image studio. Respond with ONLY a JSON object — no markdown — shaped like {"nsfw": false, "description": "one sentence"}. Set "nsfw" to true only if the image contains nudity, sexual content, or other adult material.',
-      },
-      {
-        role: 'user',
-        content: [
-          { type: 'text', text: `Reference image "${String(name || '').slice(0, 120)}" was uploaded. Screen it.` },
-          ...(imageDataUrl ? [{ type: 'image_url', image_url: { url: imageDataUrl } }] : []),
-        ],
-      },
-    ],
-  });
+  const resp = await post(
+    '/chat/completions',
+    {
+      model: assistantModel,
+      max_tokens: ASSISTANT_MAX_TOKENS,
+      messages: [
+        {
+          role: 'system',
+          content:
+            'You screen user-uploaded reference images in a personal image studio. Respond with ONLY a JSON object — no markdown — shaped like {"nsfw": false, "description": "one sentence"}. Set "nsfw" to true only if the image contains nudity, sexual content, or other adult material.',
+        },
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: `Reference image "${String(name || '').slice(0, 120)}" was uploaded. Screen it.` },
+            ...(imageDataUrl ? [{ type: 'image_url', image_url: { url: imageDataUrl } }] : []),
+          ],
+        },
+      ],
+    },
+    'chat'
+  );
   const raw = String(resp.choices?.[0]?.message?.content || '').trim();
   const start = raw.indexOf('{');
   const end = raw.lastIndexOf('}');

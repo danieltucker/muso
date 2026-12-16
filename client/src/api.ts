@@ -1,5 +1,6 @@
 import type {
   AdminAnalytics,
+  AdminKeyStatus,
   AdminState,
   AdminUserActivity,
   AssistantMessage,
@@ -147,6 +148,13 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ categories }),
     }),
+
+  /** OpenRouter key lanes (masked status only — keys never come back). */
+  adminKeys: () => request<AdminKeyStatus>('/api/admin/keys'),
+
+  /** Set ('sk-…') or clear (null → fall back to .env) each lane. */
+  adminSetKeys: (patch: { image?: string | null; chat?: string | null }) =>
+    request<AdminKeyStatus>('/api/admin/keys', { method: 'PUT', body: JSON.stringify(patch) }),
 
   adminScanReference: (id: string) =>
     request<{ reference: ReferenceMeta }>(`/api/admin/references/${id}/scan`, { method: 'POST' }),

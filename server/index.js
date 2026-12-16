@@ -16,6 +16,8 @@ import {
 import {
   ApiError,
   openRouterConfig,
+  setKeyOverrides,
+  resolveKey,
   generateImages,
   designPrompt,
   classifyImage,
@@ -43,6 +45,26 @@ dotenv.config({ path: path.resolve(__dirname, '.env') });
 dotenv.config();
 
 const app = express();
+
+// Admin-managed API keys (Admin → Keys) win over the OPENROUTER_API_KEY env
+// fallback, lane by lane. Loaded once here; the PUT route re-syncs on change.
+function syncKeyOverrides() {
+  setKeyOverrides(store.getKeys());
+}
+syncKeyOverrides();
+
+/** Masked view of a lane for API responses — never the key itself. */
+function keyLaneStatus(lane) {
+  const { source, key } = resolveKey(lane);
+  return { source: source || 'none', hint: key ? `••••${key.slice(-4)}` : '' };
+}
+function keyStatusResponse() {
+  return {
+    image: keyLaneStatus('image'),
+    chat: keyLaneStatus('chat'),
+    envFallback: Boolean((process.env.OPENROUTER_API_KEY || '').trim()),
+  };
+}
 
 // Behind a reverse proxy (Dockhand/Traefik) req.ip and client protocol come
 // from X-Forwarded-*; opt in per deployment so rate limits and IP attribution
@@ -306,7 +328,8 @@ app.get('/api/health', (req, res) => {
   const config = openRouterConfig();
   res.json({
     ok: true,
-    openrouter: Boolean(config.apiKey),
+    // True when either lane has a key (admin-managed or .env fallback).
+    openrouter: Boolean(resolveKey('image').key || resolveKey('chat').key),
     imageModel: config.imageModel,
     assistantModel: config.assistantModel,
     adminEnabled: Boolean(process.env.ADMIN_KEY),
@@ -847,6 +870,36 @@ app.get('/api/admin/analytics', requireAdmin, (req, res) => {
   res.json(store.getAnalytics());
 });
 
+// ── OpenRouter keys (admin-managed, one per lane) ───────────────────────────
+// Keys live in the data dir (runtime volume), never in the image or repo.
+// Responses only ever expose a masked hint; a lane set to null falls back to
+// the OPENROUTER_API_KEY from .env.
+app.get('/api/admin/keys', requireAdmin, (req, res) => {
+  res.json(keyStatusResponse());
+});
+
+app.put('/api/admin/keys', requireAdmin, (req, res) => {
+  const body = req.body || {};
+  const clean = (lane) => {
+    if (body[lane] === undefined) return undefined;
+    if (body[lane] === null || body[lane] === '') return null; // clear → env fallback
+    const v = String(body[lane]).trim();
+    // Printable ASCII without whitespace — keys are single tokens.
+    if (!/^[\x21-\x7e]{8,300}$/.test(v)) {
+      throw new ApiError(400, 'That key doesn’t look right — expected 8+ characters with no spaces.');
+    }
+    return v;
+  };
+  const patch = {};
+  for (const lane of ['image', 'chat']) {
+    const v = clean(lane);
+    if (v !== undefined) patch[lane] = v;
+  }
+  store.putKeys(patch);
+  syncKeyOverrides();
+  res.json(keyStatusResponse());
+});
+
 app.get('/api/admin/state', requireAdmin, (req, res) => {
   res.json({
     categories: store.getConfig().categories,
@@ -914,7 +967,7 @@ app.post(
       throw new ApiError(400, e.message || 'Could not save the reference image.');
     }
     // Screen the upload for adult content (best-effort; nsfw stays null if unavailable).
-    if (openRouterConfig().apiKey) {
+    if (resolveKey('chat').key) {
       try {
         const result = await screenReference({
           name: reference.name,
@@ -1038,6 +1091,8 @@ app.listen(PORT, () => {
   console.log(`  (open http://<this-mac's-LAN-ip>:${PORT} on your phone)`);
   console.log(`  image model:    ${config.imageModel}`);
   console.log(`  designer model: ${config.assistantModel}`);
-  if (!config.apiKey) console.log(`  ⚠ OPENROUTER_API_KEY is not set — add it to .env`);
+  if (!resolveKey('image').key && !resolveKey('chat').key) {
+    console.log(`  ⚠ No OpenRouter API key — set one in Admin → Keys, or add OPENROUTER_API_KEY to .env`);
+  }
   console.log('');
 });

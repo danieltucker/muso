@@ -720,8 +720,9 @@ export default function App() {
       {showKeyBanner && (
         <div className="key-banner" role="status">
           <span>
-            ⚠ OpenRouter API key isn’t configured — generation is unavailable. Add{' '}
-            <code>OPENROUTER_API_KEY</code> to the <code>.env</code> file in your muso folder, then restart the server.
+            ⚠ No OpenRouter API key is configured — generation is unavailable. Set one in{' '}
+            <strong>Admin → Keys</strong>, or add <code>OPENROUTER_API_KEY</code> to the <code>.env</code> file and
+            restart the server.
           </span>
           <button className="key-banner-close" onClick={() => setKeyBannerDismissed(true)} aria-label="Dismiss">
             ✕

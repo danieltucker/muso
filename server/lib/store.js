@@ -26,6 +26,7 @@ const FILES = {
   users: path.join(DATA_DIR, 'users.json'),
   sessions: path.join(DATA_DIR, 'sessions.json'),
   conversations: path.join(DATA_DIR, 'conversations.json'),
+  keys: path.join(DATA_DIR, 'keys.json'),
 };
 
 // Library retention: the newest N generations are kept, older ones are dropped
@@ -753,6 +754,28 @@ export const store = {
       writeJSON(FILES.settings, { [userId]: settings });
     }
     return claimed;
+  },
+
+  // ── OpenRouter keys (admin-managed, one per lane) ─────────────────────────
+  // File shape: { image: string, chat: string } — '' means "not set here, fall
+  // back to OPENROUTER_API_KEY from the environment". Stored in the data dir
+  // (a runtime volume), never in the image or the repo; only admins can read
+  // or write it, and API responses only ever expose a masked hint.
+  getKeys() {
+    const saved = readJSON(FILES.keys, {});
+    const clean = (v) => (typeof v === 'string' ? v.trim() : '');
+    return { image: clean(saved.image), chat: clean(saved.chat) };
+  },
+
+  /** patch: { image?: string|null, chat?: string|null } — null clears a lane. */
+  putKeys(patch) {
+    const keys = this.getKeys();
+    for (const lane of ['image', 'chat']) {
+      if (patch[lane] === undefined) continue;
+      keys[lane] = patch[lane] === null ? '' : String(patch[lane]).trim();
+    }
+    writeJSON(FILES.keys, keys);
+    return keys;
   },
 
   // ── Config (managed categories) ───────────────────────────────────────────
