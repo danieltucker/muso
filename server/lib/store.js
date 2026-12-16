@@ -34,14 +34,22 @@ const FILES = {
 const HISTORY_LIMIT = Math.max(1, Number(process.env.MUSO_HISTORY_LIMIT) || 200);
 const IPLOG_LIMIT = 3000;
 
-/** Best-effort removal of a generated thumbnail (thumbs are named <base>.jpg). */
+/** Best-effort removal of every thumbnail tier for a generated file.
+    Layout: <dir>/<base>.jpg (medium) plus <dir>/tiny/ and <dir>/large/. */
 function unlinkThumb(dir, file) {
-  try {
-    const base = path.basename(String(file || ''));
-    const ext = path.extname(base);
-    fs.unlinkSync(path.join(dir, `${base.slice(0, -ext.length) || base}.jpg`));
-  } catch {
-    // already gone — fine
+  const base = path.basename(String(file || ''));
+  const ext = path.extname(base);
+  const stem = base.slice(0, -ext.length) || base;
+  for (const p of [
+    path.join(dir, `${stem}.jpg`),
+    path.join(dir, 'tiny', `${stem}.jpg`),
+    path.join(dir, 'large', `${stem}.jpg`),
+  ]) {
+    try {
+      fs.unlinkSync(p);
+    } catch {
+      // already gone — fine
+    }
   }
 }
 

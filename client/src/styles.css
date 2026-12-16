@@ -2198,6 +2198,47 @@ mark.var-highlight-unknown {
   display: block;
 }
 
+/* Progressive (blur-up) images: the tiny tier paints as a blurred backdrop
+   while the real preview downloads, then cross-fades in. The wrapper carries
+   the layout class (detail-thumb, or fills a gallery-item); the img fills it. */
+.prog-img {
+  position: relative;
+  overflow: hidden;
+  background: var(--panel-2);
+}
+.prog-img::before {
+  content: "";
+  position: absolute;
+  /* bleed past the edges so the blur has no hard border */
+  inset: -14px;
+  background-image: var(--lqip);
+  background-size: cover;
+  background-position: center;
+  filter: blur(10px);
+  transition: opacity 0.3s ease;
+  pointer-events: none;
+}
+.prog-img img {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  opacity: 0;
+  transition: opacity 0.35s ease;
+}
+.prog-img.loaded::before {
+  opacity: 0;
+}
+.prog-img.loaded img {
+  opacity: 1;
+}
+/* Grid tiles size themselves via aspect-ratio; the wrapper fills the tile. */
+.gallery-item .prog-img {
+  position: absolute;
+  inset: 0;
+}
+
 .gallery-badge {
   position: absolute;
   top: 6px;

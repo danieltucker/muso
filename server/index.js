@@ -1035,15 +1035,23 @@ app.delete('/api/references/:id', requireAuth, (req, res) => {
   res.json({ reference: entry });
 });
 
-// ── On-demand thumbnails ─────────────────────────────────────────────────────
-// Small views (grids, lists, menus) request these instead of full-size files.
-// The first request for an image generates and caches a ≤512px JPEG; later
-// requests are served from disk with immutable caching.
+// ── On-demand thumbnails: a preview ladder ──────────────────────────────────
+// Small views never pull full-size bytes. Three tiers, each generated and
+// cached on first request, served with immutable caching afterwards:
+//   tiny   (160px)  — blur-up backdrop that paints instantly behind previews
+//   medium (512px)  — the default grid/list preview (flat layout, oldest URLs)
+//   large  (1280px) — big-grid tiles, crisp on retina without full-size bytes
+// Full-size originals stay reserved for the lightbox, stage hero and downloads.
 
-const THUMB_MAX_DIM = 512;
+const THUMB_TIERS = {
+  tiny: { dim: 160, quality: 55, sub: 'tiny' },
+  medium: { dim: 512, quality: 80, sub: '' },
+  large: { dim: 1280, quality: 82, sub: 'large' },
+};
 const THUMB_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif']);
 
-async function getThumbPath(srcDir, outDir, file) {
+async function getThumbPath(srcDir, outDir, file, tier = 'medium') {
+  const t = THUMB_TIERS[tier] || THUMB_TIERS.medium;
   // basename strips any directory components; the extension allowlist rejects
   // anything else — together they close off path traversal.
   const base = path.basename(String(file || ''));
@@ -1051,14 +1059,16 @@ async function getThumbPath(srcDir, outDir, file) {
   if (!THUMB_EXT.has(ext)) throw new ApiError(400, 'Unsupported image type for thumbnails.');
   const src = path.join(srcDir, base);
   if (!fs.existsSync(src)) throw new ApiError(404, 'Image not found.');
-  const out = path.join(outDir, `${base.slice(0, -ext.length)}.jpg`);
+  const dir = t.sub ? path.join(outDir, t.sub) : outDir;
+  fs.mkdirSync(dir, { recursive: true });
+  const out = path.join(dir, `${base.slice(0, -ext.length)}.jpg`);
   if (!fs.existsSync(out)) {
     const tmp = `${out}.${process.pid}.tmp`;
     try {
       await sharp(src, { failOn: 'none' })
         .rotate()
-        .resize(THUMB_MAX_DIM, THUMB_MAX_DIM, { fit: 'inside', withoutEnlargement: true })
-        .jpeg({ quality: 80 })
+        .resize(t.dim, t.dim, { fit: 'inside', withoutEnlargement: true })
+        .jpeg({ quality: t.quality })
         .toFile(tmp);
       fs.renameSync(tmp, out); // atomic publish
     } catch {
@@ -1073,15 +1083,19 @@ async function getThumbPath(srcDir, outDir, file) {
   return out;
 }
 
-const thumbRoute = (srcDir, outDir) =>
+const thumbRoute = (srcDir, outDir, tier) =>
   wrap(async (req, res) => {
-    const out = await getThumbPath(srcDir, outDir, req.params.file);
+    const out = await getThumbPath(srcDir, outDir, req.params.file, tier);
     res.set('Cache-Control', 'public, max-age=31536000, immutable');
     res.sendFile(out);
   });
 
-app.get('/api/thumb/generated/:file', thumbRoute(GENERATED_DIR, GENERATED_THUMBS_DIR));
-app.get('/api/thumb/references/:file', thumbRoute(REFERENCES_DIR, REFERENCES_THUMBS_DIR));
+app.get('/api/thumb/generated/:file', thumbRoute(GENERATED_DIR, GENERATED_THUMBS_DIR, 'medium'));
+app.get('/api/thumb/references/:file', thumbRoute(REFERENCES_DIR, REFERENCES_THUMBS_DIR, 'medium'));
+app.get('/api/thumb/tiny/generated/:file', thumbRoute(GENERATED_DIR, GENERATED_THUMBS_DIR, 'tiny'));
+app.get('/api/thumb/tiny/references/:file', thumbRoute(REFERENCES_DIR, REFERENCES_THUMBS_DIR, 'tiny'));
+app.get('/api/thumb/large/generated/:file', thumbRoute(GENERATED_DIR, GENERATED_THUMBS_DIR, 'large'));
+app.get('/api/thumb/large/references/:file', thumbRoute(REFERENCES_DIR, REFERENCES_THUMBS_DIR, 'large'));
 
 // ── SEO: crawlable surface for a client-rendered app ────────────────────────
 // The SPA is invisible to crawlers, so the indexable pages live here:

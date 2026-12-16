@@ -94,12 +94,18 @@ Built to be used on your desktop **and your phone** from the same Wi-Fi network.
   holds the tab, filters, sort, view mode and the open image. Refreshing,
   pressing back, or sending someone the link reproduces exactly what you were
   seeing (a link to an image opens it directly, even from a later page).
-- **Fast at scale** — the library loads 100 images at a time with a “Load older”
-  button instead of fetching everything, and every grid/list thumbnail is an
-  on-demand ≤512px JPEG served from `/api/thumb/…` (cached on the server), so
-  full-size bytes are only pulled for the lightbox, the stage view, downloads
-  and the zoom viewer. The library keeps the newest 200 generations by default;
-  raise `MUSO_HISTORY_LIMIT` to keep more.
+- **Fast at scale, crisp at size** — the library loads 100 images at a time
+  with a “Load older” button instead of fetching everything, and previews come
+  from a three-tier ladder of on-demand JPEGs served from `/api/thumb/…`
+  (generated once, cached forever): a **160px blur-up** that paints instantly
+  behind each tile, a **512px** preview for the small grid and details list,
+  and a **1280px** preview for the large grid so big tiles stay sharp on
+  retina. Each tile cross-fades from the blur to its preview as it loads.
+  Full-size original bytes are only ever pulled for the lightbox, the stage
+  view, downloads and the zoom viewer — clicking an image always shows the
+  full-resolution original (with its blur loading in behind it, and no layout
+  jump while it downloads). The library keeps the newest 200 generations by
+  default; raise `MUSO_HISTORY_LIMIT` to keep more.
 - **User accounts** — sign in with username + password, optionally with TOTP
   two-factor authentication (enrol from the account panel). **Browsing the
   image library is public** — even signed-out visitors can view, search and

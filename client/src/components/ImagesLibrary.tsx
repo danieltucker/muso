@@ -11,6 +11,7 @@ import {
 } from '../lib/format';
 import { thumbUrl } from '../lib/thumb';
 import { hashParams, writeHash } from '../lib/urlstate';
+import ProgressiveImage from './ProgressiveImage';
 import { useMediaQuery } from './ui';
 import type { HistoryEntry, LibrarySort, LibraryView } from '../types';
 
@@ -668,12 +669,11 @@ export default function ImagesLibrary({
               if (!first) return null;
               return (
                 <div className="detail-row" key={entry.id}>
-                  <img
+                  <ProgressiveImage
                     className="detail-thumb"
-                    src={thumbUrl(first.url, 'generated')}
+                    url={first.url}
+                    kind="generated"
                     alt={entry.description || entry.prompt.replace(/\s+/g, ' ').slice(0, 120)}
-                    loading="lazy"
-                    decoding="async"
                     onClick={() => openImage(entry)}
                   />
                   <div className="detail-main">
@@ -753,11 +753,13 @@ export default function ImagesLibrary({
                   onClick={() => openImage(entry)}
                   title={entry.description || entry.prompt.slice(0, 200)}
                 >
-                  <img
-                    src={thumbUrl(first.url, 'generated')}
-                    loading="lazy"
-                    decoding="async"
+                  {/* Small grid previews at the medium tier; the large grid
+                      steps up to the 1280px tier so big tiles stay crisp. */}
+                  <ProgressiveImage
+                    url={first.url}
+                    kind="generated"
                     alt={entry.description || entry.prompt.replace(/\s+/g, ' ').slice(0, 120)}
+                    tier={view === 'large' ? 'large' : 'medium'}
                   />
                   {entry.saved && <span className="gallery-star">★</span>}
                   {entry.nsfw && (
@@ -851,9 +853,26 @@ export default function ImagesLibrary({
             ✕
           </button>
           <div className="lightbox-inner" onClick={(e) => e.stopPropagation()}>
+            {/* Full-size original — the best quality the library holds. The
+                declared width/height reserve the correct box (no layout
+                shift) and the tiny tier blurs in behind it while the full
+                bytes download, so it never sits blank. */}
             <img
               src={lightboxEntry.images[0].url}
+              width={lightboxEntry.images[0].width ?? undefined}
+              height={lightboxEntry.images[0].height ?? undefined}
+              style={
+                lightboxEntry.images[0].width && lightboxEntry.images[0].height
+                  ? {
+                      backgroundImage: `url("${thumbUrl(lightboxEntry.images[0].url, 'generated', 'tiny')}")`,
+                      backgroundSize: 'contain',
+                      backgroundRepeat: 'no-repeat',
+                      backgroundPosition: 'center',
+                    }
+                  : undefined
+              }
               alt={lightboxEntry.description || lightboxEntry.prompt.replace(/\s+/g, ' ').slice(0, 120)}
+              decoding="async"
             />
             {lightboxEntry.nsfw && (
               <p className="note" style={{ color: 'var(--danger)', margin: 0 }}>
