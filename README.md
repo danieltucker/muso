@@ -213,6 +213,7 @@ Or in **Dockhand**: create a stack from the Git repo `danieltucker/muso`, and se
 | `ASSISTANT_MODEL`     | no       | `anthropic/claude-sonnet-4.5`    | Prompt designer model            |
 | `ADMIN_KEY`           | no       | —                                | Admin API access without a login |
 | `OPENROUTER_BASE_URL` | no       | `https://openrouter.ai/api/v1`   | OpenRouter endpoint              |
+| `PUBLIC_URL`          | no       | unset (derived from request)     | Public address for SEO URLs      |
 | `MUSO_HISTORY_LIMIT`  | no       | `200`                            | How many generations to keep     |
 | `OPEN_SIGNUP`         | no       | `true`                           | `false` disables self sign-up    |
 | `TRUST_PROXY`         | no       | unset                            | `1`/`true` behind a reverse proxy |

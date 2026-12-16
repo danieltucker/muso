@@ -12,8 +12,15 @@ const escapeHtml = (s) =>
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 
-/** Origin for absolute URLs (canonical, OG, sitemap). Respects trust proxy. */
+/**
+ * Origin for absolute URLs (canonical, OG, sitemap). PUBLIC_URL wins when
+ * set (the deployment's real address — correct behind proxies and the only
+ * safe choice when the Host header can't be trusted); otherwise derived from
+ * the request (respects trust proxy).
+ */
 export function originOf(req) {
+  const pub = (process.env.PUBLIC_URL || '').trim().replace(/\/+$/, '');
+  if (pub) return pub;
   const proto = req.protocol || 'http';
   const host = req.get('host') || `localhost:${process.env.PORT || 5180}`;
   return `${proto}://${host}`;
@@ -86,7 +93,7 @@ ${noindex ? '<meta name="robots" content="noindex, nofollow" />\n' : '<meta name
 <meta name="twitter:title" content="${escapeHtml(entryTitle(entry))}" />
 <meta name="twitter:image" content="${escapeHtml(fileUrl)}" />
 <link rel="icon" type="image/svg+xml" href="/icon.svg" />
-<script type="application/ld+json">${JSON.stringify(jsonLd)}</script>
+<script type="application/ld+json">${JSON.stringify(jsonLd).replace(/</g, '\\u003c')}</script>
 <style>
   :root { color-scheme: dark; }
   body { margin: 0; background: #0b0c0f; color: #e8e6e3; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; display: flex; flex-direction: column; align-items: center; min-height: 100vh; }

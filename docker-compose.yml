@@ -13,13 +13,26 @@ services:
       # to keep it off the network entirely (behind a reverse proxy / VPN).
       - "5180:5180"
     environment:
-      # Required — your OpenRouter key (openrouter.ai/keys)
-      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:?set OPENROUTER_API_KEY in the environment or .env}
+      # Fallback API key (openrouter.ai/keys). Optional — Admin → Keys can set
+      # per-lane keys instead; the app warns until one of the two exists.
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       # Optional — models and admin key
       IMAGE_MODEL: ${IMAGE_MODEL:-google/gemini-nano-banana-3}
       ASSISTANT_MODEL: ${ASSISTANT_MODEL:-anthropic/claude-sonnet-4.5}
       ADMIN_KEY: ${ADMIN_KEY:-}
       OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}
+      # The deployment's public address (e.g. https://muso.example.com). Used
+      # for canonical/OG/sitemap URLs; set it when behind a proxy.
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      # Behind a reverse proxy? Trust its headers so rate limits and IP
+      # attribution see real clients: 1 for one hop, true for all.
+      TRUST_PROXY: ${TRUST_PROXY:-}
+      # Serve over HTTPS? Marks session cookies Secure (HTTPS only!).
+      COOKIE_SECURE: ${COOKIE_SECURE:-}
+      # false disables self sign-up; keep MUSO_HISTORY_LIMIT to trim the library.
+      OPEN_SIGNUP: ${OPEN_SIGNUP:-}
+      MUSO_HISTORY_LIMIT: ${MUSO_HISTORY_LIMIT:-}
+      PORT: ${PORT:-5180}
     volumes:
       # Library, prompts, variables, settings and generated images live here.
       # Back this volume up to keep your library.

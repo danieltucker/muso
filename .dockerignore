@@ -1,5 +1,7 @@
-# Never bake secrets or local state into the image
-.env
+# Never bake secrets or local state into the image.
+# `**/.env` matters: the server also reads server/.env, and a bare `.env`
+# pattern only matches the build-context root.
+**/.env
 server/data
 
 # Build artifacts and dependencies (the image rebuilds them)
@@ -8,4 +10,4 @@ node_modules
 client/dist
 .git
 *.log
-.DS_Store
+**/.DS_Store
