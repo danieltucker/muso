@@ -15,9 +15,9 @@ import {
 } from './lib/store.js';
 import {
   ApiError,
-  openRouterConfig,
-  setKeyOverrides,
-  resolveKey,
+  setLaneOverrides,
+  resolveLane,
+  testLane,
   generateImages,
   designPrompt,
   classifyImage,
@@ -47,24 +47,34 @@ dotenv.config();
 
 const app = express();
 
-// Admin-managed API keys (Admin → Keys) win over the OPENROUTER_API_KEY env
-// fallback, lane by lane. Loaded once here; the PUT route re-syncs on change.
-function syncKeyOverrides() {
-  setKeyOverrides(store.getKeys());
+// Lane config (Admin → Keys): per-lane endpoint URL, API key and model,
+// each falling back to .env then the built-in defaults. Loaded once here;
+// the PUT/test routes re-sync after changes.
+function syncLaneOverrides() {
+  setLaneOverrides(store.getKeys());
 }
-syncKeyOverrides();
+syncLaneOverrides();
 
-/** Masked view of a lane for API responses — never the key itself. */
-function keyLaneStatus(lane) {
-  const { source, key } = resolveKey(lane);
-  return { source: source || 'none', hint: key ? `••••${key.slice(-4)}` : '' };
+/** Admin-only view of a lane: configured values + where each came from.
+ *  The key itself never leaves the server — only a masked tail. */
+function laneStatus(lane) {
+  const r = resolveLane(lane);
+  return {
+    url: r.adminUrl,
+    model: r.adminModel,
+    keyHint: r.key ? `••••${r.key.slice(-4)}` : '',
+    keySource: r.keySource,
+    keyRequired: r.keyRequired,
+    effective: {
+      url: r.url,
+      model: r.model,
+      urlSource: r.urlSource,
+      modelSource: r.modelSource,
+    },
+  };
 }
 function keyStatusResponse() {
-  return {
-    image: keyLaneStatus('image'),
-    chat: keyLaneStatus('chat'),
-    envFallback: Boolean((process.env.OPENROUTER_API_KEY || '').trim()),
-  };
+  return { image: laneStatus('image'), chat: laneStatus('chat') };
 }
 
 // Behind a reverse proxy (Dockhand/Traefik) req.ip and client protocol come
@@ -326,13 +336,15 @@ const EXT_BY_MIME = {
 // ── Meta ────────────────────────────────────────────────────────────────────
 
 app.get('/api/health', (req, res) => {
-  const config = openRouterConfig();
+  const image = resolveLane('image');
+  const chat = resolveLane('chat');
+  // A lane is ready when it has a key, or points at its own (local) endpoint.
+  const ready = (l) => Boolean(l.key) || !l.keyRequired;
   res.json({
     ok: true,
-    // True when either lane has a key (admin-managed or .env fallback).
-    openrouter: Boolean(resolveKey('image').key || resolveKey('chat').key),
-    imageModel: config.imageModel,
-    assistantModel: config.assistantModel,
+    openrouter: ready(image) || ready(chat),
+    imageModel: image.model,
+    assistantModel: chat.model,
     adminEnabled: Boolean(process.env.ADMIN_KEY),
     categories: store.getConfig().categories,
   });
@@ -504,7 +516,7 @@ app.post(
     const entry = {
       id: crypto.randomUUID(),
       createdAt: new Date().toISOString(),
-      model: openRouterConfig().imageModel,
+      model: resolveLane('image').model,
       prompt: String(prompt),
       template: String(template || ''),
       params,
@@ -815,7 +827,7 @@ app.post(
     const entry = {
       id: crypto.randomUUID(),
       createdAt: new Date().toISOString(),
-      model: openRouterConfig().imageModel,
+      model: resolveLane('image').model,
       prompt: source.prompt,
       template: source.template || '',
       params: { ...source.params, aspectRatio: '9:16', resolution: '2K' },
@@ -871,35 +883,61 @@ app.get('/api/admin/analytics', requireAdmin, (req, res) => {
   res.json(store.getAnalytics());
 });
 
-// ── OpenRouter keys (admin-managed, one per lane) ───────────────────────────
-// Keys live in the data dir (runtime volume), never in the image or repo.
-// Responses only ever expose a masked hint; a lane set to null falls back to
-// the OPENROUTER_API_KEY from .env.
+// ── Lane config: endpoint + key + model per lane (admin-managed) ────────────
+// Config lives in the data dir (runtime volume), never in the image or repo.
+// Responses only ever expose a masked key hint. Blank fields fall back to
+// .env / defaults; a lane set to null clears the whole lane.
+const URL_RE = /^https?:\/\/[^\s]{4,290}$/;
+const KEY_RE = /^[\x21-\x7e]{8,300}$/; // printable ASCII, single token
+const MODEL_RE = /^\S{1,200}$/;
+
+function cleanLaneField(value, re, what) {
+  if (value === undefined) return undefined; // untouched
+  if (value === null || value === '') return ''; // clear → fall back
+  const v = String(value).trim();
+  if (!re.test(v)) {
+    throw new ApiError(400, `That ${what} doesn’t look right${re === URL_RE ? ' — expected an http(s):// URL' : ''}.`);
+  }
+  return v;
+}
+
 app.get('/api/admin/keys', requireAdmin, (req, res) => {
   res.json(keyStatusResponse());
 });
 
 app.put('/api/admin/keys', requireAdmin, (req, res) => {
   const body = req.body || {};
-  const clean = (lane) => {
-    if (body[lane] === undefined) return undefined;
-    if (body[lane] === null || body[lane] === '') return null; // clear → env fallback
-    const v = String(body[lane]).trim();
-    // Printable ASCII without whitespace — keys are single tokens.
-    if (!/^[\x21-\x7e]{8,300}$/.test(v)) {
-      throw new ApiError(400, 'That key doesn’t look right — expected 8+ characters with no spaces.');
-    }
-    return v;
-  };
   const patch = {};
   for (const lane of ['image', 'chat']) {
-    const v = clean(lane);
-    if (v !== undefined) patch[lane] = v;
+    const p = body[lane];
+    if (p === undefined) continue;
+    if (p === null) {
+      patch[lane] = null;
+      continue;
+    }
+    if (!p || typeof p !== 'object') throw new ApiError(400, 'Each lane takes { url, key, model }.');
+    patch[lane] = {
+      url: cleanLaneField(p.url, URL_RE, 'endpoint URL'),
+      key: cleanLaneField(p.key, KEY_RE, 'API key'),
+      model: cleanLaneField(p.model, MODEL_RE, 'model name'),
+    };
   }
   store.putKeys(patch);
-  syncKeyOverrides();
+  syncLaneOverrides();
   res.json(keyStatusResponse());
 });
+
+/** Probe a lane's endpoint (GET {url}/models). Optional `config` tests
+    values that haven't been saved yet — blank fields use the current ones. */
+app.post(
+  '/api/admin/keys/test',
+  requireAdmin,
+  wrap(async (req, res) => {
+    const lane = req.body?.lane === 'chat' ? 'chat' : 'image';
+    const config = req.body?.config && typeof req.body.config === 'object' ? req.body.config : undefined;
+    res.json(await testLane(lane, config));
+  })
+);
 
 app.get('/api/admin/state', requireAdmin, (req, res) => {
   res.json({
@@ -968,7 +1006,8 @@ app.post(
       throw new ApiError(400, e.message || 'Could not save the reference image.');
     }
     // Screen the upload for adult content (best-effort; nsfw stays null if unavailable).
-    if (resolveKey('chat').key) {
+    const chatLane = resolveLane('chat');
+    if (chatLane.key || !chatLane.keyRequired) {
       try {
         const result = await screenReference({
           name: reference.name,
@@ -1131,14 +1170,16 @@ app.use((err, req, res, next) => {
 });
 
 app.listen(PORT, () => {
-  const config = openRouterConfig();
+  const image = resolveLane('image');
+  const chat = resolveLane('chat');
   console.log(`\n  Musō 夢想 — image studio`);
   console.log(`  → http://localhost:${PORT}`);
   console.log(`  (open http://<this-mac's-LAN-ip>:${PORT} on your phone)`);
-  console.log(`  image model:    ${config.imageModel}`);
-  console.log(`  designer model: ${config.assistantModel}`);
-  if (!resolveKey('image').key && !resolveKey('chat').key) {
-    console.log(`  ⚠ No OpenRouter API key — set one in Admin → Keys, or add OPENROUTER_API_KEY to .env`);
+  console.log(`  image lane:    ${image.model} @ ${image.url}`);
+  console.log(`  designer lane: ${chat.model} @ ${chat.url}`);
+  const ready = (l) => Boolean(l.key) || !l.keyRequired;
+  if (!ready(image) || !ready(chat)) {
+    console.log(`  ⚠ A lane has no API key — set keys in Admin → Keys, or add OPENROUTER_API_KEY to .env`);
   }
   console.log('');
 });

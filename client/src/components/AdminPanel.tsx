@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { timeAgo } from '../lib/recents';
 import { thumbUrl } from '../lib/thumb';
@@ -13,17 +13,21 @@ interface Props {
 }
 
 type AdminTabId = 'overview' | 'users' | 'references' | 'categories' | 'keys';
+type LaneId = 'image' | 'chat';
 
-const KEY_LANES = {
+/** What an admin can type per lane. Blank = fall back to .env / defaults. */
+type LaneInput = { url: string; key: string; model: string };
+
+const KEY_LANES: Record<LaneId, { label: string; desc: string }> = {
   image: {
-    label: 'Image generation key',
-    desc: 'Pays for every generation, mobile variants included.',
+    label: 'Image generation lane',
+    desc: 'Pays for every generation and mobile variant. The endpoint must speak the OpenRouter Image API (POST /images) — OpenRouter itself or a compatible gateway.',
   },
   chat: {
-    label: 'Chat & designer key',
-    desc: 'Pays for the prompt designer, auto-tagging and reference screening.',
+    label: 'Chat & designer lane',
+    desc: 'Pays for the prompt designer, auto-tagging and reference screening. Any OpenAI-compatible endpoint works (OpenRouter, or Ollama / LM Studio on your own machine). Pick a vision-capable model — tagging and screening attach images.',
   },
-} as const;
+};
 
 export default function AdminPanel({ notify, me }: Props) {
   const [tab, setTab] = useState<AdminTabId>('overview');
@@ -31,7 +35,18 @@ export default function AdminPanel({ notify, me }: Props) {
   const [users, setUsers] = useState<User[]>([]);
   const [analytics, setAnalytics] = useState<AdminAnalytics | null>(null);
   const [keyStatus, setKeyStatus] = useState<AdminKeyStatus | null>(null);
-  const [keyInputs, setKeyInputs] = useState<{ image: string; chat: string }>({ image: '', chat: '' });
+  const [laneInputs, setLaneInputs] = useState<Record<LaneId, LaneInput>>({
+    image: { url: '', key: '', model: '' },
+    chat: { url: '', key: '', model: '' },
+  });
+  // Per-lane test outcome: error text and/or the model list the endpoint returned.
+  const [laneTests, setLaneTests] = useState<Record<LaneId, { error: string; models: string[] } | null>>({
+    image: null,
+    chat: null,
+  });
+  const [testingLane, setTestingLane] = useState<LaneId | ''>('');
+  // The inputs are seeded from the saved config once, then left alone.
+  const seededInputs = useRef(false);
   const [busy, setBusy] = useState(false);
   const [newCategory, setNewCategory] = useState('');
   const [newUser, setNewUser] = useState<{ username: string; password: string; role: 'admin' | 'user' }>({
@@ -54,6 +69,13 @@ export default function AdminPanel({ notify, me }: Props) {
       setUsers(u.users);
       setAnalytics(a);
       setKeyStatus(k);
+      if (!seededInputs.current) {
+        seededInputs.current = true;
+        setLaneInputs({
+          image: { url: k.image.url, key: '', model: k.image.model },
+          chat: { url: k.chat.url, key: '', model: k.chat.model },
+        });
+      }
     } catch (e) {
       notify((e as Error).message, 'error');
     }
@@ -72,6 +94,44 @@ export default function AdminPanel({ notify, me }: Props) {
       notify((e as Error).message, 'error');
     } finally {
       setBusy(false);
+    }
+  }
+
+  const patchLane = (lane: LaneId, field: keyof LaneInput, value: string) =>
+    setLaneInputs((i) => ({ ...i, [lane]: { ...i[lane], [field]: value } }));
+
+  function saveLane(lane: LaneId) {
+    const v = laneInputs[lane];
+    void act(async () => {
+      await api.adminSetKeys({ [lane]: { url: v.url.trim(), key: v.key.trim(), model: v.model.trim() } });
+      // Keys are write-only: blank the field after saving (the chip shows the tail).
+      setLaneInputs((i) => ({ ...i, [lane]: { ...i[lane], key: '' } }));
+      setLaneTests((t) => ({ ...t, [lane]: null }));
+      notify(`${KEY_LANES[lane].label} saved`);
+    });
+  }
+
+  function resetLane(lane: LaneId) {
+    void act(async () => {
+      await api.adminSetKeys({ [lane]: { url: '', key: '', model: '' } });
+      setLaneInputs((i) => ({ ...i, [lane]: { url: '', key: '', model: '' } }));
+      setLaneTests((t) => ({ ...t, [lane]: null }));
+      notify(`${KEY_LANES[lane].label} reset to .env / defaults`);
+    });
+  }
+
+  async function testLaneConn(lane: LaneId) {
+    setTestingLane(lane);
+    setLaneTests((t) => ({ ...t, [lane]: null }));
+    try {
+      const v = laneInputs[lane];
+      const r = await api.adminTestLane(lane, { url: v.url.trim(), key: v.key.trim(), model: v.model.trim() });
+      setLaneTests((t) => ({ ...t, [lane]: { error: '', models: r.models } }));
+      notify(`Endpoint reachable — ${r.models.length} model${r.models.length === 1 ? '' : 's'} listed`);
+    } catch (e) {
+      setLaneTests((t) => ({ ...t, [lane]: { error: (e as Error).message, models: [] } }));
+    } finally {
+      setTestingLane('');
     }
   }
 
@@ -573,75 +633,144 @@ export default function AdminPanel({ notify, me }: Props) {
 
       {tab === 'keys' && (
         <section className="admin-section">
-          <h3 className="admin-heading">OpenRouter keys</h3>
+          <h3 className="admin-heading">Model endpoints</h3>
           <p className="note">
-            One key per job: the <strong>image</strong> key pays for generations, the <strong>chat</strong> key pays
-            for the prompt designer, tagging and reference screening. Lanes you don’t set here fall back to{' '}
-            <code>OPENROUTER_API_KEY</code> from <code>.env</code>
-            {keyStatus?.envFallback ? ' (currently set)' : ' (currently unset)'}. Keys are stored server-side and are
-            never shown again — only a masked tail is.
+            Two lanes, two providers: point the <strong>image</strong> lane at OpenRouter (Nano Banana) and the{' '}
+            <strong>chat</strong> lane anywhere OpenAI-compatible — like Ollama or LM Studio on your own machine.
+            Every blank field falls back to <code>.env</code>, then the built-in defaults. <strong>Test</strong>{' '}
+            probes an endpoint (free) and lists its models before you save; keys are stored server-side and only a
+            masked tail is ever shown.
           </p>
-          {(Object.keys(KEY_LANES) as (keyof typeof KEY_LANES)[]).map((lane) => {
+          {(Object.keys(KEY_LANES) as LaneId[]).map((lane) => {
             const status = keyStatus?.[lane];
-            const value = keyInputs[lane];
+            const v = laneInputs[lane];
+            const test = laneTests[lane];
             const meta = KEY_LANES[lane];
+            const sourceLabel = (s: string) => (s === 'admin' ? 'panel' : s === 'env' ? '.env' : 'default');
+            const overridden = Boolean(status && (status.url || status.keyHint || status.model));
             return (
               <div className="admin-form-card" key={lane}>
                 <h4 className="admin-subheading">{meta.label}</h4>
                 <p className="note">{meta.desc}</p>
+
                 <div className="row" style={{ marginBottom: 8 }}>
-                  {status?.source === 'admin' ? (
-                    <span className="chip accent" title="Set here in the admin panel">
-                      panel · {status.hint}
-                    </span>
-                  ) : status?.source === 'env' ? (
-                    <span className="chip" title="Falling back to OPENROUTER_API_KEY from .env">
-                      .env · {status.hint}
-                    </span>
-                  ) : (
-                    <span className="chip danger">not set</span>
-                  )}
-                  {status?.source === 'admin' && (
+                  <span
+                    className={`chip ${status?.effective.urlSource === 'admin' ? 'accent' : ''}`}
+                    title={`Endpoint in use: ${status?.effective.url ?? '…'}`}
+                  >
+                    endpoint · {status ? sourceLabel(status.effective.urlSource) : '…'}
+                  </span>
+                  <span
+                    className={`chip ${status?.keySource ? 'accent' : status?.keyRequired ? 'danger' : ''}`}
+                    title={
+                      status?.keySource === 'admin'
+                        ? `Panel key ${status.keyHint}`
+                        : status?.keySource === 'env'
+                          ? `Falling back to OPENROUTER_API_KEY ${status.keyHint}`
+                          : status?.keyRequired
+                            ? 'No key configured — this lane cannot call out yet'
+                            : 'No key — fine for this (local) endpoint'
+                    }
+                  >
+                    key ·{' '}
+                    {status?.keySource === 'admin'
+                      ? `panel · ${status.keyHint}`
+                      : status?.keySource === 'env'
+                        ? `.env · ${status.keyHint}`
+                        : status?.keyRequired
+                          ? 'none'
+                          : 'none (optional)'}
+                  </span>
+                  <span
+                    className={`chip ${status?.effective.modelSource === 'admin' ? 'accent' : ''}`}
+                    title={`Model in use: ${status?.effective.model ?? '…'}`}
+                  >
+                    model · {status ? sourceLabel(status.effective.modelSource) : '…'}
+                  </span>
+                  {overridden && (
                     <button
                       className="btn btn-small btn-ghost"
                       disabled={busy}
-                      title="Remove the panel key and use the .env fallback again"
-                      onClick={() =>
-                        void act(async () => {
-                          await api.adminSetKeys({ [lane]: null });
-                          notify(`${meta.label} cleared — using .env again`);
-                        })
-                      }
+                      title="Clear everything this lane overrides — back to .env / defaults"
+                      onClick={() => resetLane(lane)}
                     >
-                      Use .env
+                      Reset lane
                     </button>
                   )}
                 </div>
-                <div className="row">
-                  <input
-                    type="password"
-                    value={value}
-                    onChange={(e) => setKeyInputs((i) => ({ ...i, [lane]: e.target.value }))}
-                    placeholder={
-                      status?.source === 'env' ? 'Paste a key to override .env (sk-…)' : 'Paste an OpenRouter key (sk-…)'
-                    }
-                    autoComplete="off"
-                    aria-label={meta.label}
-                  />
-                  <button
-                    className="btn btn-small btn-primary"
-                    disabled={busy || value.trim().length < 8}
-                    onClick={() =>
-                      void act(async () => {
-                        await api.adminSetKeys({ [lane]: value.trim() });
-                        setKeyInputs((i) => ({ ...i, [lane]: '' }));
-                        notify(`${meta.label} saved`);
-                      })
-                    }
-                  >
-                    Save
-                  </button>
+
+                <div className="admin-form-grid">
+                  <label className="field">
+                    <span className="field-label">Endpoint URL</span>
+                    <input
+                      type="text"
+                      value={v.url}
+                      onChange={(e) => patchLane(lane, 'url', e.target.value)}
+                      placeholder={status?.effective.url || 'https://openrouter.ai/api/v1'}
+                      autoComplete="off"
+                      aria-label={`${meta.label} endpoint URL`}
+                    />
+                  </label>
+                  <label className="field">
+                    <span className="field-label">API key{status && !status.keyRequired ? ' (optional)' : ''}</span>
+                    <input
+                      type="password"
+                      value={v.key}
+                      onChange={(e) => patchLane(lane, 'key', e.target.value)}
+                      placeholder={status?.keyHint ? `saved ${status.keyHint}` : 'sk-… — leave empty for local servers'}
+                      autoComplete="new-password"
+                      aria-label={`${meta.label} API key`}
+                    />
+                  </label>
+                  <label className="field">
+                    <span className="field-label">Model</span>
+                    <input
+                      type="text"
+                      value={v.model}
+                      onChange={(e) => patchLane(lane, 'model', e.target.value)}
+                      placeholder={status?.effective.model || 'e.g. google/gemini-nano-banana-3'}
+                      autoComplete="off"
+                      aria-label={`${meta.label} model`}
+                    />
+                  </label>
+                  <div className="admin-form-submit">
+                    <button className="btn btn-primary" disabled={busy} title="Save this lane" onClick={() => saveLane(lane)}>
+                      Save
+                    </button>
+                    <button
+                      className="btn"
+                      disabled={busy || testingLane === lane}
+                      title="Probe the endpoint above without saving (GET /models — free)"
+                      onClick={() => void testLaneConn(lane)}
+                    >
+                      {testingLane === lane ? 'Testing…' : 'Test'}
+                    </button>
+                  </div>
                 </div>
+
+                {test?.error && <p className="note" style={{ color: 'var(--danger, #e0645c)' }}>✕ {test.error}</p>}
+                {test && !test.error && (
+                  <div className="row" style={{ marginTop: 8 }}>
+                    <span className="chip accent">✓ reachable · {test.models.length} model{test.models.length === 1 ? '' : 's'}</span>
+                    {test.models.length > 0 && (
+                      <select
+                        value=""
+                        onChange={(e) => {
+                          if (e.target.value) patchLane(lane, 'model', e.target.value);
+                        }}
+                        aria-label="Pick a model from the endpoint"
+                        style={{ maxWidth: 360 }}
+                      >
+                        <option value="">Pick a model…</option>
+                        {test.models.map((m) => (
+                          <option key={m} value={m}>
+                            {m}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                )}
               </div>
             );
           })}

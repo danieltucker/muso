@@ -22,47 +22,104 @@ export class ApiError extends Error {
   }
 }
 
-export function openRouterConfig() {
+function envConfig() {
   return {
     baseUrl: (process.env.OPENROUTER_BASE_URL || DEFAULT_BASE_URL).trim().replace(/\/+$/, ''),
     imageModel: (process.env.IMAGE_MODEL || DEFAULT_IMAGE_MODEL).trim(),
     assistantModel: (process.env.ASSISTANT_MODEL || DEFAULT_ASSISTANT_MODEL).trim(),
+    apiKey: (process.env.OPENROUTER_API_KEY || '').trim(),
   };
 }
 
-// ── API keys: one lane each, admin-managed ─────────────────────────────────
-// 'image' keys pay for /images calls; 'chat' keys pay for /chat/completions
-// (prompt designer, tagging, reference screening). Admins set them in the
-// panel (pushed in via setKeyOverrides); anything unset falls back to the
-// shared OPENROUTER_API_KEY from the environment.
-const laneKeys = { image: '', chat: '' };
+// ── Lanes: endpoint + key + model, admin-managed per lane ──────────────────
+// Musō has two lanes: 'image' (POST /images — generation, variants) and
+// 'chat' (POST /chat/completions — prompt designer, tagging, screening).
+// Each can point anywhere: OpenRouter, another gateway, or a local server
+// (Ollama / LM Studio on an M4 Mac). Admins configure lanes in the panel
+// (pushed in via setLaneOverrides); every unset field falls back to the
+// environment, then to the built-in defaults.
+const laneConfig = {
+  image: { url: '', key: '', model: '' },
+  chat: { url: '', key: '', model: '' },
+};
 
-export function setKeyOverrides(next) {
-  laneKeys.image = typeof next.image === 'string' ? next.image : '';
-  laneKeys.chat = typeof next.chat === 'string' ? next.chat : '';
+export function setLaneOverrides(next) {
+  const clean = (v) => (typeof v === 'string' ? v.trim() : '');
+  for (const lane of ['image', 'chat']) {
+    const src = next?.[lane] || {};
+    laneConfig[lane] = { url: clean(src.url), key: clean(src.key), model: clean(src.model) };
+  }
 }
 
-/** The effective key for a lane plus where it came from ('admin' | 'env' | ''). */
-export function resolveKey(lane) {
-  const admin = laneKeys[lane] || '';
-  if (admin) return { key: admin, source: 'admin' };
-  const env = (process.env.OPENROUTER_API_KEY || '').trim();
-  return env ? { key: env, source: 'env' } : { key: '', source: '' };
+/**
+ * The fully resolved lane: where to send, what to call it, what to sign with.
+ * The shared .env key only applies to lanes without their own endpoint — it
+ * never rides along to an admin-chosen (possibly local) server. A lane with
+ * its own endpoint doesn't require a key (local servers usually ignore it).
+ */
+export function resolveLane(lane) {
+  const env = envConfig();
+  const own = laneConfig[lane];
+  const envModel = lane === 'image' ? env.imageModel : env.assistantModel;
+  const envModelVar = lane === 'image' ? 'IMAGE_MODEL' : 'ASSISTANT_MODEL';
+  const key = own.key || (own.url ? '' : env.apiKey);
+  return {
+    url: (own.url || env.baseUrl).replace(/\/+$/, ''),
+    model: own.model || envModel,
+    key,
+    keySource: own.key ? 'admin' : key ? 'env' : '',
+    urlSource: own.url ? 'admin' : (process.env.OPENROUTER_BASE_URL || '').trim() ? 'env' : 'default',
+    modelSource: own.model ? 'admin' : (process.env[envModelVar] || '').trim() ? 'env' : 'default',
+    keyRequired: !own.url,
+    adminUrl: own.url,
+    adminModel: own.model,
+  };
+}
+
+/**
+ * Probe a lane's endpoint: GET {url}/models — free on OpenRouter, Ollama and
+ * LM Studio alike, and it validates URL + key in one hop. `override` lets the
+ * admin test values they typed but haven't saved yet; blank fields fall back
+ * to the lane's current resolved values.
+ */
+export async function testLane(lane, override) {
+  const base = resolveLane(lane);
+  const str = (v) => (typeof v === 'string' ? v.trim() : '');
+  const url = (str(override?.url) || base.url).replace(/\/+$/, '');
+  const key = str(override?.key) || base.key;
+  let res;
+  try {
+    res = await fetch(`${url}/models`, { headers: key ? { Authorization: `Bearer ${key}` } : {} });
+  } catch {
+    throw new ApiError(502, `Couldn't reach ${url} — is that server running, and is the address right?`);
+  }
+  if (!res.ok) {
+    throw new ApiError(502, `The endpoint answered HTTP ${res.status} — check the URL${key ? ' and the key' : ''}.`);
+  }
+  const json = await res.json().catch(() => null);
+  const list = Array.isArray(json?.data) ? json.data : Array.isArray(json?.models) ? json.models : Array.isArray(json) ? json : [];
+  const models = list
+    .map((m) => (typeof m === 'string' ? m : String(m?.id ?? m?.name ?? '')))
+    .filter(Boolean)
+    .slice(0, 300);
+  return { ok: true, url, models };
 }
 
 async function post(path, body, lane = 'image') {
-  const { baseUrl } = openRouterConfig();
-  const { key } = resolveKey(lane);
-  if (!key) {
+  const { url, key, keyRequired } = resolveLane(lane);
+  if (!key && keyRequired) {
     throw new ApiError(
       400,
-      "Can't generate yet — no API key is configured. Set one in Admin → Keys, or add OPENROUTER_API_KEY to the .env file."
+      "Can't make that call yet — this lane has no API key. Set one in Admin → Keys (or OPENROUTER_API_KEY in .env), or point the lane at a local endpoint there."
     );
   }
 
-  const res = await fetch(`${baseUrl}${path}`, {
+  const headers = { 'Content-Type': 'application/json' };
+  if (key) headers.Authorization = `Bearer ${key}`;
+
+  const res = await fetch(`${url}${path}`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify(body),
   });
 
@@ -87,9 +144,9 @@ async function post(path, body, lane = 'image') {
  * Returns { images: [{ data (base64), mime }], cost }.
  */
 export async function generateImages({ prompt, images = [], params = {} }) {
-  const { imageModel } = openRouterConfig();
+  const { model } = resolveLane('image');
 
-  const body = { model: imageModel, prompt };
+  const body = { model, prompt };
 
   if (images.length) {
     body.input_references = images.map((img) => ({
@@ -140,7 +197,7 @@ export async function generateImages({ prompt, images = [], params = {} }) {
  * parts so the model can see them. Only data:image URLs are accepted.
  */
 export async function designPrompt({ system, messages }) {
-  const { assistantModel } = openRouterConfig();
+  const { model: assistantModel } = resolveLane('chat');
 
   const msgs = [];
   if (system) msgs.push({ role: 'system', content: system });
@@ -210,7 +267,7 @@ function parseClassification(text, categories) {
  * to an approved list.
  */
 export async function classifyImage({ prompt, params = {}, imageDataUrl, categories }) {
-  const { assistantModel } = openRouterConfig();
+  const { model: assistantModel } = resolveLane('chat');
   const settings = [params.aspectRatio, params.resolution, params.outputFormat]
     .filter((v) => v && v !== 'auto')
     .join(', ');
@@ -250,7 +307,7 @@ export async function classifyImage({ prompt, params = {}, imageDataUrl, categor
 
 /** Screen a reference image for adult content. Returns { nsfw, description } or null on failure. */
 export async function screenReference({ name, imageDataUrl }) {
-  const { assistantModel } = openRouterConfig();
+  const { model: assistantModel } = resolveLane('chat');
   const resp = await post(
     '/chat/completions',
     {

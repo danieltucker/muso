@@ -120,12 +120,19 @@ Built to be used on your desktop **and your phone** from the same Wi-Fi network.
   restore, delete — click any thumbnail to zoom); **Categories**; and
   **Keys**. Every uploaded reference image is screened for NSFW content on
   upload; flagged uploads raise an alert.
-- **API keys in the admin panel** — **Admin → Keys** stores two OpenRouter
-  keys on the server: one for **image generation** and one for **chat**
-  (prompt designer, tagging, reference screening). A lane set there overrides
-  the `OPENROUTER_API_KEY` from `.env`; unset lanes fall back to it. Keys are
-  write-only through the API — the panel only ever shows a masked tail
-  (`••••ab12`) — and live in the data directory, never in the image or repo.
+- **Per-lane model config in the admin panel** — **Admin → Keys** configures
+  the two provider lanes independently, each with its own **endpoint URL, API
+  key and model**: the **image lane** (generations, mobile variants — needs
+  an OpenRouter-Image-API endpoint) and the **chat lane** (prompt designer,
+  tagging, screening — any OpenAI-compatible endpoint, so OpenRouter *or*
+  Ollama / LM Studio on your own machine). A **Test** button probes the
+  endpoint for free and lists its models so you can pick one. Every blank
+  field falls back to `.env` (`OPENROUTER_API_KEY`, `OPENROUTER_BASE_URL`,
+  `IMAGE_MODEL`, `ASSISTANT_MODEL`) then built-in defaults; the `.env` key
+  never rides along to an admin-chosen endpoint, and lanes pointing at their
+  own endpoint don't need a key. Keys are write-only through the API — the
+  panel only ever shows a masked tail (`••••ab12`) — and live in the data
+  directory, never in the image or repo.
 - **Findable wallpapers (SEO)** — every public, non-NSFW image gets a
   server-rendered page at `/wallpaper/<id>` with a descriptive title, meta
   description, Open Graph/Twitter cards and structured data, so search

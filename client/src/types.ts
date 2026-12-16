@@ -130,19 +130,43 @@ export interface Health {
   categories: string[];
 }
 
-/** One key lane's status — the key itself never crosses the wire. */
-export interface KeyLaneStatus {
-  /** where the effective key comes from */
-  source: 'admin' | 'env' | 'none';
+/** One lane's (image / chat) config as the admin panel sees it — the key
+    itself never crosses the wire, only a masked hint. */
+export interface LaneStatus {
+  /** endpoint URL configured in the panel ('' = falling back to .env/default) */
+  url: string;
+  /** model configured in the panel ('' = falling back to .env/default) */
+  model: string;
   /** masked tail of the effective key (e.g. "••••ab12"), '' when unset */
-  hint: string;
+  keyHint: string;
+  keySource: 'admin' | 'env' | '';
+  /** false when the lane points at its own (local) endpoint — key optional */
+  keyRequired: boolean;
+  effective: {
+    url: string;
+    model: string;
+    urlSource: 'admin' | 'env' | 'default';
+    modelSource: 'admin' | 'env' | 'default';
+  };
 }
 
 export interface AdminKeyStatus {
-  image: KeyLaneStatus;
-  chat: KeyLaneStatus;
-  /** true when OPENROUTER_API_KEY exists in .env as the fallback */
-  envFallback: boolean;
+  image: LaneStatus;
+  chat: LaneStatus;
+}
+
+/** A per-lane patch: '' or null clears a field (fall back), string sets it. */
+export interface LanePatch {
+  url?: string;
+  key?: string;
+  model?: string;
+}
+
+/** Result of probing a lane's endpoint (GET {url}/models). */
+export interface LaneTestResult {
+  ok: true;
+  url: string;
+  models: string[];
 }
 
 export interface ReferenceMeta {

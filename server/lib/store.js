@@ -125,6 +125,14 @@ function backfillDimensions(history) {
   return history;
 }
 
+/** One lane's config; tolerates the legacy bare-key string shape. */
+function normalizeLaneConfig(raw) {
+  if (typeof raw === 'string') return { url: '', key: raw.trim(), model: '' };
+  const lane = raw && typeof raw === 'object' ? raw : {};
+  const clean = (v) => (typeof v === 'string' ? v.trim() : '');
+  return { url: clean(lane.url), key: clean(lane.key), model: clean(lane.model) };
+}
+
 function normalizeVariable(item) {
   if (!item || typeof item !== 'object') return null;
   const name = String(item.name ?? '').trim();
@@ -756,23 +764,33 @@ export const store = {
     return claimed;
   },
 
-  // ── OpenRouter keys (admin-managed, one per lane) ─────────────────────────
-  // File shape: { image: string, chat: string } — '' means "not set here, fall
-  // back to OPENROUTER_API_KEY from the environment". Stored in the data dir
-  // (a runtime volume), never in the image or the repo; only admins can read
-  // or write it, and API responses only ever expose a masked hint.
+  // ── Lanes: admin-managed endpoint + key + model per lane ──────────────────
+  // File shape: { image: { url, key, model }, chat: { … } } — '' means "not
+  // set here, fall back to .env / defaults". The legacy bare-string shape
+  // ({ image: "sk-…" }) is migrated on read. Stored in the data dir (a
+  // runtime volume), never in the image or the repo; only admins can read or
+  // write it, and API responses only ever expose a masked key hint.
   getKeys() {
     const saved = readJSON(FILES.keys, {});
-    const clean = (v) => (typeof v === 'string' ? v.trim() : '');
-    return { image: clean(saved.image), chat: clean(saved.chat) };
+    return { image: normalizeLaneConfig(saved.image), chat: normalizeLaneConfig(saved.chat) };
   },
 
-  /** patch: { image?: string|null, chat?: string|null } — null clears a lane. */
+  /** patch: { image?: {url?,key?,model?}|null, chat?: … } — null clears a lane. */
   putKeys(patch) {
     const keys = this.getKeys();
     for (const lane of ['image', 'chat']) {
-      if (patch[lane] === undefined) continue;
-      keys[lane] = patch[lane] === null ? '' : String(patch[lane]).trim();
+      const p = patch[lane];
+      if (p === undefined) continue;
+      if (p === null) {
+        keys[lane] = { url: '', key: '', model: '' };
+        continue;
+      }
+      const cur = keys[lane];
+      keys[lane] = {
+        url: p.url !== undefined ? String(p.url).trim() : cur.url,
+        key: p.key !== undefined ? String(p.key).trim() : cur.key,
+        model: p.model !== undefined ? String(p.model).trim() : cur.model,
+      };
     }
     writeJSON(FILES.keys, keys);
     return keys;

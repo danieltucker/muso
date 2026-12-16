@@ -3,6 +3,8 @@ import type {
   AdminKeyStatus,
   AdminState,
   AdminUserActivity,
+  LanePatch,
+  LaneTestResult,
   AssistantMessage,
   DesignerConversation,
   GenParams,
@@ -149,12 +151,18 @@ export const api = {
       body: JSON.stringify({ categories }),
     }),
 
-  /** OpenRouter key lanes (masked status only — keys never come back). */
+  /** Lane config: endpoint + key + model per lane (masked key status only). */
   adminKeys: () => request<AdminKeyStatus>('/api/admin/keys'),
 
-  /** Set ('sk-…') or clear (null → fall back to .env) each lane. */
-  adminSetKeys: (patch: { image?: string | null; chat?: string | null }) =>
+  /** Patch lanes: { image?: {url?,key?,model?} | null, chat?: … } — null
+      clears a whole lane; '' clears a field back to .env/defaults. */
+  adminSetKeys: (patch: { image?: LanePatch | null; chat?: LanePatch | null }) =>
     request<AdminKeyStatus>('/api/admin/keys', { method: 'PUT', body: JSON.stringify(patch) }),
+
+  /** Probe a lane's endpoint (free GET {url}/models); blank fields in
+      `config` are tested with the lane's current values. */
+  adminTestLane: (lane: 'image' | 'chat', config?: { url?: string; key?: string; model?: string }) =>
+    request<LaneTestResult>('/api/admin/keys/test', { method: 'POST', body: JSON.stringify({ lane, config }) }),
 
   adminScanReference: (id: string) =>
     request<{ reference: ReferenceMeta }>(`/api/admin/references/${id}/scan`, { method: 'POST' }),
