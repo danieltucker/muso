@@ -134,11 +134,12 @@ Built to be used on your desktop **and your phone** from the same Wi-Fi network.
   Ollama / LM Studio on your own machine). A **Test** button probes the
   endpoint for free and lists its models so you can pick one. Every blank
   field falls back to `.env` (`OPENROUTER_API_KEY`, `OPENROUTER_BASE_URL`,
-  `IMAGE_MODEL`, `ASSISTANT_MODEL`) then built-in defaults; the `.env` key
-  never rides along to an admin-chosen endpoint, and lanes pointing at their
-  own endpoint don't need a key. Keys are write-only through the API — the
-  panel only ever shows a masked tail (`••••ab12`) — and live in the data
-  directory, never in the image or repo.
+  `IMAGE_MODEL`, `ASSISTANT_MODEL`) then built-in defaults. The `.env` key
+  belongs to an *endpoint*: it keeps working when the panel points a lane at
+  that same URL, but never rides along to a genuinely different one (a local
+  server, another gateway) — those lanes don't need a key. Keys are
+  write-only through the API — the panel only ever shows a masked tail
+  (`••••ab12`) — and live in the data directory, never in the image or repo.
 - **Findable wallpapers (SEO)** — every public, non-NSFW image gets a
   server-rendered page at `/wallpaper/<id>` with a descriptive title, meta
   description, Open Graph/Twitter cards and structured data, so search

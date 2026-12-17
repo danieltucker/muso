@@ -29,6 +29,87 @@ const KEY_LANES: Record<LaneId, { label: string; desc: string }> = {
   },
 };
 
+/**
+ * Model field with autocomplete: free text, but once an endpoint has been
+ * tested its model list filters live as you type. Click or ↑/↓+Enter to pick.
+ */
+function ModelAutocomplete({
+  value,
+  onChange,
+  models,
+  placeholder,
+  ariaLabel,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  models: string[];
+  placeholder: string;
+  ariaLabel: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [highlight, setHighlight] = useState(-1);
+  const q = value.trim().toLowerCase();
+  const matches = q ? models.filter((m) => m.toLowerCase().includes(q)) : models;
+  const shown = matches.slice(0, 60);
+
+  return (
+    <div className="autocomplete">
+      <input
+        type="text"
+        value={value}
+        onChange={(e) => {
+          onChange(e.target.value);
+          setOpen(true);
+          setHighlight(-1);
+        }}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setOpen(false)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            setOpen(false);
+            return;
+          }
+          if (!open || !shown.length) return;
+          if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            setHighlight((h) => (h + 1) % shown.length);
+          } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            setHighlight((h) => (h - 1 + shown.length) % shown.length);
+          } else if (e.key === 'Enter' && highlight >= 0) {
+            e.preventDefault();
+            onChange(shown[highlight]);
+            setOpen(false);
+          }
+        }}
+        placeholder={placeholder}
+        autoComplete="off"
+        aria-label={ariaLabel}
+      />
+      {open && shown.length > 0 && (
+        <ul className="autocomplete-list" role="listbox" aria-label="Model suggestions">
+          {shown.map((m, i) => (
+            <li
+              key={m}
+              role="option"
+              aria-selected={i === highlight}
+              className={i === highlight ? 'active' : ''}
+              /* mousedown beats the input's blur, so the click lands */
+              onMouseDown={(e) => {
+                e.preventDefault();
+                onChange(m);
+                setOpen(false);
+              }}
+            >
+              {m}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export default function AdminPanel({ notify, me }: Props) {
   const [tab, setTab] = useState<AdminTabId>('overview');
   const [state, setState] = useState<AdminState | null>(null);
@@ -97,16 +178,19 @@ export default function AdminPanel({ notify, me }: Props) {
     }
   }
 
-  const patchLane = (lane: LaneId, field: keyof LaneInput, value: string) =>
+  const patchLane = (lane: LaneId, field: keyof LaneInput, value: string) => {
     setLaneInputs((i) => ({ ...i, [lane]: { ...i[lane], [field]: value } }));
+    // Changing endpoint or key invalidates a previous probe's model list.
+    if (field !== 'model') setLaneTests((t) => ({ ...t, [lane]: null }));
+  };
 
   function saveLane(lane: LaneId) {
     const v = laneInputs[lane];
     void act(async () => {
       await api.adminSetKeys({ [lane]: { url: v.url.trim(), key: v.key.trim(), model: v.model.trim() } });
-      // Keys are write-only: blank the field after saving (the chip shows the tail).
+      // Keys are write-only: blank the field after saving (the chip shows the
+      // tail). The probe result stays — its model list is still useful.
       setLaneInputs((i) => ({ ...i, [lane]: { ...i[lane], key: '' } }));
-      setLaneTests((t) => ({ ...t, [lane]: null }));
       notify(`${KEY_LANES[lane].label} saved`);
     });
   }
@@ -637,9 +721,10 @@ export default function AdminPanel({ notify, me }: Props) {
           <p className="note">
             Two lanes, two providers: point the <strong>image</strong> lane at OpenRouter (Nano Banana) and the{' '}
             <strong>chat</strong> lane anywhere OpenAI-compatible — like Ollama or LM Studio on your own machine.
-            Every blank field falls back to <code>.env</code>, then the built-in defaults. <strong>Test</strong>{' '}
-            probes an endpoint (free) and lists its models before you save; keys are stored server-side and only a
-            masked tail is ever shown.
+            The flow per lane: fill in <strong>endpoint + key</strong> → <strong>Test</strong> (free probe, lists
+            the endpoint's models) → <strong>pick a model</strong> (the field autocompletes as you type) →{' '}
+            <strong>Save</strong>. Blank fields fall back to <code>.env</code>, then built-in defaults; keys are
+            stored server-side and only a masked tail is ever shown.
           </p>
           {(Object.keys(KEY_LANES) as LaneId[]).map((lane) => {
             const status = keyStatus?.[lane];
@@ -699,9 +784,11 @@ export default function AdminPanel({ notify, me }: Props) {
                   )}
                 </div>
 
-                <div className="admin-form-grid">
+                {/* Guided flow: connect (endpoint + key) → Test → pick the
+                    model from the probe's list → Save. */}
+                <div className="lane-grid">
                   <label className="field">
-                    <span className="field-label">Endpoint URL</span>
+                    <span className="field-label">1 · Endpoint URL</span>
                     <input
                       type="text"
                       value={v.url}
@@ -712,7 +799,9 @@ export default function AdminPanel({ notify, me }: Props) {
                     />
                   </label>
                   <label className="field">
-                    <span className="field-label">API key{status && !status.keyRequired ? ' (optional)' : ''}</span>
+                    <span className="field-label">
+                      API key{status && !status.keyRequired ? ' (optional)' : ''}
+                    </span>
                     <input
                       type="password"
                       value={v.key}
@@ -722,28 +811,42 @@ export default function AdminPanel({ notify, me }: Props) {
                       aria-label={`${meta.label} API key`}
                     />
                   </label>
-                  <label className="field">
-                    <span className="field-label">Model</span>
-                    <input
-                      type="text"
-                      value={v.model}
-                      onChange={(e) => patchLane(lane, 'model', e.target.value)}
-                      placeholder={status?.effective.model || 'e.g. google/gemini-nano-banana-3'}
-                      autoComplete="off"
-                      aria-label={`${meta.label} model`}
-                    />
-                  </label>
-                  <div className="admin-form-submit">
-                    <button className="btn btn-primary" disabled={busy} title="Save this lane" onClick={() => saveLane(lane)}>
-                      Save
-                    </button>
+                  <div className="lane-actions">
                     <button
                       className="btn"
-                      disabled={busy || testingLane === lane}
-                      title="Probe the endpoint above without saving (GET /models — free)"
+                      disabled={busy || !v.url.trim() || testingLane === lane}
+                      title={
+                        v.url.trim()
+                          ? 'Probe this endpoint (GET /models — free) to unlock model suggestions'
+                          : 'Fill in the endpoint URL first'
+                      }
                       onClick={() => void testLaneConn(lane)}
                     >
-                      {testingLane === lane ? 'Testing…' : 'Test'}
+                      {testingLane === lane ? 'Testing…' : '2 · Test'}
+                    </button>
+                  </div>
+                  <div className="field lane-model">
+                    <span className="field-label">3 · Model</span>
+                    <ModelAutocomplete
+                      value={v.model}
+                      onChange={(m) => patchLane(lane, 'model', m)}
+                      models={test && !test.error ? test.models : []}
+                      placeholder={
+                        test && !test.error
+                          ? 'Type to filter the tested models…'
+                          : `${status?.effective.model || 'e.g. google/gemini-nano-banana-3'} — Test for suggestions`
+                      }
+                      ariaLabel={`${meta.label} model`}
+                    />
+                  </div>
+                  <div className="lane-actions">
+                    <button
+                      className="btn btn-primary"
+                      disabled={busy || (!v.url.trim() && !v.key.trim() && !v.model.trim())}
+                      title="Save this lane"
+                      onClick={() => saveLane(lane)}
+                    >
+                      4 · Save
                     </button>
                   </div>
                 </div>
@@ -751,24 +854,12 @@ export default function AdminPanel({ notify, me }: Props) {
                 {test?.error && <p className="note" style={{ color: 'var(--danger, #e0645c)' }}>✕ {test.error}</p>}
                 {test && !test.error && (
                   <div className="row" style={{ marginTop: 8 }}>
-                    <span className="chip accent">✓ reachable · {test.models.length} model{test.models.length === 1 ? '' : 's'}</span>
-                    {test.models.length > 0 && (
-                      <select
-                        value=""
-                        onChange={(e) => {
-                          if (e.target.value) patchLane(lane, 'model', e.target.value);
-                        }}
-                        aria-label="Pick a model from the endpoint"
-                        style={{ maxWidth: 360 }}
-                      >
-                        <option value="">Pick a model…</option>
-                        {test.models.map((m) => (
-                          <option key={m} value={m}>
-                            {m}
-                          </option>
-                        ))}
-                      </select>
-                    )}
+                    <span
+                      className="chip accent"
+                      title="Type in the model field to filter these — suggestions update as you type"
+                    >
+                      ✓ reachable · {test.models.length} model{test.models.length === 1 ? '' : 's'} — type to filter
+                    </span>
                   </div>
                 )}
               </div>

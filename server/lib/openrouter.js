@@ -62,9 +62,15 @@ export function resolveLane(lane) {
   const own = laneConfig[lane];
   const envModel = lane === 'image' ? env.imageModel : env.assistantModel;
   const envModelVar = lane === 'image' ? 'IMAGE_MODEL' : 'ASSISTANT_MODEL';
-  const key = own.key || (own.url ? '' : env.apiKey);
+  // The .env key belongs to an endpoint, not to a lane: it still applies when
+  // the panel points the lane at that same endpoint (the common "I pasted the
+  // OpenRouter URL" case). Only a genuinely different endpoint — a local
+  // server, another gateway — is kept keyless so the .env key can't leak.
+  const ownUrl = own.url.replace(/\/+$/, '');
+  const envKeyApplies = !own.url || ownUrl === env.baseUrl;
+  const key = own.key || (envKeyApplies ? env.apiKey : '');
   return {
-    url: (own.url || env.baseUrl).replace(/\/+$/, ''),
+    url: ownUrl || env.baseUrl,
     model: own.model || envModel,
     key,
     keySource: own.key ? 'admin' : key ? 'env' : '',
@@ -131,6 +137,11 @@ async function post(path, body, lane = 'image') {
       if (typeof fromApi === 'string' && fromApi) message = fromApi;
     } catch {
       // keep default message
+    }
+    // A keyless call getting bounced deserves a plain-language explanation —
+    // providers say things like "No cookie auth credentials found".
+    if (!key && (res.status === 401 || res.status === 403)) {
+      message = `This lane sent no API key and the endpoint rejected it. Set a key for this lane in Admin → Keys, or clear its endpoint URL to fall back to the .env key.`;
     }
     throw new ApiError(res.status, message);
   }
