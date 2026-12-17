@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   deriveMeta,
   deviceCoverage,
@@ -122,6 +122,23 @@ export default function ImagesLibrary({
   onMakeVariant,
 }: Props) {
   const isMobile = useMediaQuery('(max-width: 959px)');
+  const sentinelRef = useRef<HTMLDivElement>(null);
+
+  // Load the next page automatically as the sentinel nears the viewport, so
+  // scrolling through a big library never hits a dead end. The wide margin
+  // means the next page is usually ready before you see the bottom.
+  useEffect(() => {
+    const el = sentinelRef.current;
+    if (!el || !hasMore || loadingMore) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) onLoadMore();
+      },
+      { rootMargin: '400px 0px' }
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [hasMore, loadingMore, onLoadMore]);
   // Initial view state comes from the URL hash so refreshes and shared links
   // reproduce it; sort/view fall back to this device's saved preference.
   const [initParams] = useState(() => hashParams());
@@ -606,7 +623,7 @@ export default function ImagesLibrary({
           <h2>
             Images{' '}
             <span className="muted">
-              ({sorted.length === history.length ? history.length : `${sorted.length} of ${history.length}`})
+              ({sorted.length === history.length ? historyTotal : `${sorted.length} of ${historyTotal}`})
             </span>
           </h2>
           <div className="lib-controls">
@@ -836,13 +853,11 @@ export default function ImagesLibrary({
           </div>
         )}
 
+        {/* Infinite scroll: the sentinel below the list is watched, and the
+            next page loads itself as you approach the bottom — no button. */}
         {hasMore && sorted.length > 0 && (
-          <div className="lib-loadmore">
-            <button className="btn" onClick={onLoadMore} disabled={loadingMore}>
-              {loadingMore
-                ? 'Loading…'
-                : `Load ${Math.max(0, historyTotal - history.length)} older image${historyTotal - history.length === 1 ? '' : 's'}`}
-            </button>
+          <div className="lib-loadmore" ref={sentinelRef} aria-live="polite">
+            {loadingMore && <span className="note">Loading older images…</span>}
           </div>
         )}
       </div>
