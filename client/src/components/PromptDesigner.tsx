@@ -1,9 +1,11 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { pastedImages } from '../lib/image';
 import { renderMarkdown } from '../lib/md';
 import { timeAgo } from '../lib/recents';
 import { thumbUrl } from '../lib/thumb';
 import { MAX_ATTACHMENTS, type DesignerChatApi } from '../lib/useDesignerChat';
+import ImageViewer from './ImageViewer';
 import type { DesignerConversation, ReferenceMeta } from '../types';
 
 interface Props {
@@ -61,6 +63,9 @@ export default function PromptDesigner({ chat, references, hideToolbar, settings
   const [menuOpen, setMenuOpen] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [histQuery, setHistQuery] = useState('');
+  // Full-size view of a bubble image (generated result or attachment),
+  // portaled to <body> so it escapes the chat window's stacking context.
+  const [viewer, setViewer] = useState<{ url: string; name: string } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
@@ -221,7 +226,18 @@ export default function PromptDesigner({ chat, references, hideToolbar, settings
             {!!m.images?.length && (
               <div className="bubble-images">
                 {m.images.map((src, j) => (
-                  <img key={j} src={src} alt="" />
+                  <button
+                    key={j}
+                    type="button"
+                    className="bubble-img"
+                    title="View full size"
+                    aria-label="View full-size image"
+                    onClick={() => setViewer({ url: src, name: m.role === 'assistant' ? 'Generated image' : 'Attached image' })}
+                  >
+                    {/* The tiny tier paints the 64px preview; the full bytes
+                        wait for the modal. Data URLs (attachments) pass through. */}
+                    <img src={thumbUrl(src, 'generated', 'tiny')} alt="" loading="lazy" decoding="async" />
+                  </button>
                 ))}
               </div>
             )}
@@ -422,6 +438,8 @@ export default function PromptDesigner({ chat, references, hideToolbar, settings
           e.target.value = '';
         }}
       />
+
+      {viewer && createPortal(<ImageViewer image={viewer} onClose={() => setViewer(null)} />, document.body)}
     </>
   );
 }

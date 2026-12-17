@@ -1386,6 +1386,20 @@ select:focus {
   flex-wrap: wrap;
   margin-bottom: 6px;
 }
+/* Bubble image previews open the full-size viewer on click. */
+.bubble-img {
+  padding: 0;
+  border: 0;
+  background: none;
+  border-radius: var(--radius-small);
+  cursor: zoom-in;
+  display: block;
+  line-height: 0;
+}
+.bubble-img:hover img,
+.bubble-img:focus-visible img {
+  border-color: var(--accent);
+}
 .bubble-images img {
   width: 64px;
   height: 64px;
