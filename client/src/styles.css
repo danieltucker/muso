@@ -206,26 +206,6 @@ button.brand:focus-visible {
   font-weight: 600;
 }
 
-/* The front door: opens the design assistant from anywhere. */
-.create-btn {
-  flex: none;
-  padding: 8px 14px;
-  background: transparent;
-  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border-strong));
-  border-radius: var(--radius-small);
-  color: var(--accent);
-  font-size: 12.5px;
-  font-weight: 600;
-}
-.create-btn:hover {
-  background: color-mix(in srgb, var(--accent) 12%, var(--panel-2));
-}
-.create-btn.active {
-  color: var(--accent-ink);
-  background: var(--accent);
-  border-color: var(--accent);
-}
-
 .stage-wrap {
   min-width: 0;
   overflow-y: auto;
@@ -269,12 +249,6 @@ input[type='password']:focus,
 select:focus {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
-}
-
-textarea {
-  resize: vertical;
-  min-height: 130px;
-  line-height: 1.5;
 }
 
 .field {
@@ -945,9 +919,44 @@ textarea {
 }
 
 /* ── Floating design-assistant window ─────────────────────────────────────
-   The ✦ Create button (top bar / bottom nav) opens the assistant as a
-   window from anywhere. Its extras (New chat, History, Output settings)
-   live behind the ⋯ menu; minimizing keeps the conversation alive. */
+   The round ✦ button (bottom right) opens the assistant; the window scales
+   and slides out of that corner, and back in when it closes. Its extras
+   (New chat, History, Output settings) live behind the ⋯ menu; the
+   conversation survives closing and tab switches. */
+.chat-fab {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 35;
+  width: 56px;
+  height: 56px;
+  border-radius: 999px;
+  border: none;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 23px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: var(--shadow);
+  animation: fab-in 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  transition:
+    background 0.15s,
+    transform 0.06s;
+}
+.chat-fab:hover {
+  background: var(--accent-strong);
+}
+.chat-fab:active {
+  transform: translateY(1px);
+}
+@keyframes fab-in {
+  from {
+    transform: scale(0.5);
+    opacity: 0;
+  }
+}
+
 .chat-pop {
   position: fixed;
   z-index: 40;
@@ -962,6 +971,22 @@ textarea {
   border-radius: var(--radius);
   box-shadow: var(--shadow);
   overflow: hidden;
+  /* Opens and closes out of the bottom-right corner. */
+  transform-origin: 100% 100%;
+  transition:
+    transform 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.2s ease,
+    visibility 0s;
+}
+.chat-pop-hidden {
+  transform: translateY(18px) scale(0.92);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    transform 0.2s ease-in,
+    opacity 0.16s ease,
+    visibility 0s 0.2s;
 }
 .chat-pop-head {
   display: flex;
@@ -1189,11 +1214,22 @@ textarea {
   padding: 8px 14px 12px;
   flex: none;
   position: relative;
+  /* The composer grows as you type; the attach buttons and Send stay
+     anchored to its bottom edge. */
+  align-items: flex-end;
 }
 
-.designer-ask input {
+.designer-ask input,
+.designer-ask textarea {
   flex: 1;
   min-width: 0;
+}
+
+.designer-ask textarea {
+  resize: none;
+  line-height: 1.45;
+  max-height: 168px;
+  overflow-y: hidden;
 }
 
 /* ── Designer image attachments ───────────────────────────────────────────── */
@@ -1202,7 +1238,7 @@ textarea {
   flex: none;
   width: 34px;
   height: 34px;
-  align-self: center;
+  align-self: flex-end;
   border-radius: 999px;
   border: 1px solid var(--border-strong);
   background: var(--panel-2);
@@ -2696,6 +2732,11 @@ textarea {
     max-height: 56vh;
   }
 
+
+  .chat-fab {
+    right: 16px;
+    bottom: calc(74px + env(safe-area-inset-bottom));
+  }
 
   .chat-pop {
     left: 8px;

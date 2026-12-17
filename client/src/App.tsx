@@ -499,14 +499,6 @@ export default function App() {
         </button>
         {!isMobile && (
           <nav className="maintabs" aria-label="Main navigation">
-            {/* The front door: the design assistant, from anywhere. */}
-            <button
-              className={`create-btn ${chatOpen ? 'active' : ''}`}
-              onClick={openChat}
-              title="Open the design assistant"
-            >
-              ✦ Create
-            </button>
             {navTabs.map((t) => (
               <button key={t.id} className={`tab ${tab === t.id ? 'active' : ''}`} onClick={() => setTab(t.id)}>
                 {t.label}
@@ -601,9 +593,27 @@ export default function App() {
         </main>
       </div>
 
-      {/* The design assistant window — same conversation everywhere. */}
-      {chatOpen && (
-        <div className="chat-pop" role="dialog" aria-label="Design assistant">
+      {/* The round floating front door: opens and closes the assistant with
+          an animation. Hidden while the window is open (it covers the corner). */}
+      {!chatOpen && (
+        <button
+          className="chat-fab"
+          onClick={openChat}
+          title="Open the design assistant"
+          aria-label="Open the design assistant"
+        >
+          ✦
+        </button>
+      )}
+
+      {/* The design assistant window — always mounted so opening/closing
+          animates and the conversation never resets. */}
+      <div
+        className={`chat-pop ${chatOpen ? '' : 'chat-pop-hidden'}`}
+        role="dialog"
+        aria-label="Design assistant"
+        aria-hidden={!chatOpen}
+      >
           <div className="chat-pop-head">
             <span className="chat-pop-title">✦ Design assistant</span>
             <span className="chat-pop-actions">
@@ -665,47 +675,42 @@ export default function App() {
               </button>
             </span>
           </div>
-          <PromptDesigner
-            chat={designer}
-            references={references}
-            hideToolbar
-            settingsSlot={
-              chatSettingsOpen && params ? (
-                <div className="chat-settings">
-                  <div className="chat-settings-head">
-                    <span>Output settings</span>
-                    <button
-                      type="button"
-                      onClick={() => setChatSettingsOpen(false)}
-                      aria-label="Close output settings"
-                      title="Close"
-                    >
-                      ✕
-                    </button>
-                  </div>
-                  <OutputPanel
-                    params={params}
-                    onParamsChange={setParams}
-                    imageModel={health?.imageModel}
-                    assistantModel={health?.assistantModel}
-                  />
-                  <label className="check">
-                    <input type="checkbox" checked={genPrivate} onChange={toggleGenPrivate} />
-                    <span>Generate privately — new images only show to you in the library</span>
-                  </label>
+        <PromptDesigner
+          chat={designer}
+          references={references}
+          hideToolbar
+          settingsSlot={
+            chatSettingsOpen && params ? (
+              <div className="chat-settings">
+                <div className="chat-settings-head">
+                  <span>Output settings</span>
+                  <button
+                    type="button"
+                    onClick={() => setChatSettingsOpen(false)}
+                    aria-label="Close output settings"
+                    title="Close"
+                  >
+                    ✕
+                  </button>
                 </div>
-              ) : undefined
-            }
-          />
-        </div>
-      )}
+                <OutputPanel
+                  params={params}
+                  onParamsChange={setParams}
+                  imageModel={health?.imageModel}
+                  assistantModel={health?.assistantModel}
+                />
+                <label className="check">
+                  <input type="checkbox" checked={genPrivate} onChange={toggleGenPrivate} />
+                  <span>Generate privately — new images only show to you in the library</span>
+                </label>
+              </div>
+            ) : undefined
+          }
+        />
+      </div>
 
       {isMobile && (
         <nav className="bottomnav" aria-label="Main navigation">
-          <button className={`tab ${chatOpen ? 'active' : ''}`} onClick={openChat}>
-            <span className="glyph">✦</span>
-            Create
-          </button>
           {navTabs.map((t) => (
             <button key={t.id} className={`tab ${tab === t.id ? 'active' : ''}`} onClick={() => setTab(t.id)}>
               <span className="glyph">{t.glyph}</span>

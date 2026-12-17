@@ -63,6 +63,7 @@ export default function PromptDesigner({ chat, references, hideToolbar, settings
   const [histQuery, setHistQuery] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
+  const taRef = useRef<HTMLTextAreaElement>(null);
 
   // Keep the newest message in view inside the chat log.
   useEffect(() => {
@@ -70,12 +71,23 @@ export default function PromptDesigner({ chat, references, hideToolbar, settings
     if (log) log.scrollTop = log.scrollHeight;
   }, [chat.messages, chat.busy, chat.generating, chat.attachments]);
 
-  // Pasting an image anywhere inside the chat window attaches it, like the ✚
-  // button. Text pastes are left to the input.
+  // The message box grows with what you type (up to a cap) so long prompts
+  // stay readable; Enter still sends, Shift+Enter adds a line.
+  useEffect(() => {
+    const ta = taRef.current;
+    if (!ta) return;
+    const max = 168;
+    ta.style.height = 'auto';
+    ta.style.height = `${Math.min(ta.scrollHeight, max)}px`;
+    ta.style.overflowY = ta.scrollHeight > max ? 'auto' : 'hidden';
+  }, [chat.input]);
+
+  // Pasting an image anywhere inside the open chat window attaches it, like
+  // the ✚ button. Text pastes are left to the composer.
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
       const target = e.target;
-      if (!(target instanceof Element) || !target.closest('.chat-pop')) return;
+      if (!(target instanceof Element) || !target.closest('.chat-pop:not(.chat-pop-hidden)')) return;
       const files = pastedImages(e);
       if (!files.length) return;
       e.preventDefault();
@@ -89,7 +101,8 @@ export default function PromptDesigner({ chat, references, hideToolbar, settings
   // attaches them, same pipeline as ✚ and paste. Only real file drags are
   // handled (in-app image drags carry no Files and are left alone).
   useEffect(() => {
-    const inChat = (t: EventTarget | null) => t instanceof Element && Boolean(t.closest('.chat-pop'));
+    const inChat = (t: EventTarget | null) =>
+      t instanceof Element && Boolean(t.closest('.chat-pop:not(.chat-pop-hidden)'));
     const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes('Files');
     const onDragOver = (e: DragEvent) => {
       if (!inChat(e.target) || !hasFiles(e)) return;
@@ -199,7 +212,7 @@ export default function PromptDesigner({ chat, references, hideToolbar, settings
         )}
         {chat.messages.length === 0 && (
           <p className="note designer-empty">
-            Describe what you want to see — then hit <b>⚡ Generate</b> to make it, or <b>Send</b> to chat it out
+            Describe what you want to see — then hit <b>Generate</b> to make it, or <b>Send</b> to chat it out
             with the assistant. Attach images (✚, ▣, drag & drop, or paste) to guide either.
           </p>
         )}
@@ -225,7 +238,7 @@ export default function PromptDesigner({ chat, references, hideToolbar, settings
                         title="Generate this prompt right away"
                         onClick={() => chat.generate(tidy)}
                       >
-                        ⚡ Generate
+                        Generate
                       </button>
                       <button className="btn btn-small" title="Put it in the message box" onClick={() => chat.useBlock(tidy)}>
                         Use
@@ -313,7 +326,7 @@ export default function PromptDesigner({ chat, references, hideToolbar, settings
           }
           onClick={() => chat.generate()}
         >
-          {chat.generating ? 'Generating…' : '⚡ Generate'}
+          {chat.generating ? 'Generating…' : 'Generate'}
         </button>
       </div>
 
@@ -341,8 +354,9 @@ export default function PromptDesigner({ chat, references, hideToolbar, settings
             ▣
           </button>
         )}
-        <input
-          type="text"
+        <textarea
+          ref={taRef}
+          rows={1}
           value={chat.input}
           onChange={(e) => chat.setInput(e.target.value)}
           onKeyDown={(e) => {
@@ -355,7 +369,7 @@ export default function PromptDesigner({ chat, references, hideToolbar, settings
             chat.attachments.length
               ? 'Ask about the attached image…'
               : chat.messages.length > 0
-                ? 'Reply — or ⚡ Generate what you typed…'
+                ? 'Reply — or Generate what you typed…'
                 : 'Describe your image — or ask the assistant…'
           }
           aria-label="Chat with the prompt designer"
