@@ -108,7 +108,32 @@ export async function testLane(lane, override) {
     .map((m) => (typeof m === 'string' ? m : String(m?.id ?? m?.name ?? '')))
     .filter(Boolean)
     .slice(0, 300);
-  return { ok: true, url, models };
+
+  // "Connected" isn't the same as "your key works" — /models is often public.
+  // OpenRouter and compatible gateways expose GET /key: ask it when we have a
+  // key so the panel can say "key expired" instead of leaving you guessing.
+  // Endpoints without /key answer 404 and we simply skip the check.
+  let keyCheck = null;
+  if (key) {
+    try {
+      const kr = await fetch(`${url}/key`, { headers: { Authorization: `Bearer ${key}` } });
+      if (kr.ok) {
+        keyCheck = { status: 'valid' };
+      } else if (kr.status === 401 || kr.status === 403) {
+        let message = '';
+        try {
+          message = String((await kr.json())?.error?.message || '');
+        } catch {
+          // keep empty
+        }
+        keyCheck = { status: 'rejected', message: message || `HTTP ${kr.status}` };
+      }
+    } catch {
+      // probe failed — treat as unknown, the /models hop already succeeded
+    }
+  }
+
+  return { ok: true, url, models, key: keyCheck };
 }
 
 async function post(path, body, lane = 'image') {

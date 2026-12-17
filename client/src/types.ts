@@ -167,6 +167,8 @@ export interface LaneTestResult {
   ok: true;
   url: string;
   models: string[];
+  /** present when the endpoint validates keys (OpenRouter & compatible) */
+  key?: { status: 'valid' | 'rejected'; message?: string } | null;
 }
 
 export interface ReferenceMeta {

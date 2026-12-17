@@ -132,7 +132,9 @@ Built to be used on your desktop **and your phone** from the same Wi-Fi network.
   an OpenRouter-Image-API endpoint) and the **chat lane** (prompt designer,
   tagging, screening — any OpenAI-compatible endpoint, so OpenRouter *or*
   Ollama / LM Studio on your own machine). A **Test** button probes the
-  endpoint for free and lists its models so you can pick one. Every blank
+  endpoint for free, lists its models (the Model field autocompletes from
+  them) and checks the key itself — on OpenRouter and compatible endpoints
+  an expired or invalid key is called out right in the panel. Every blank
   field falls back to `.env` (`OPENROUTER_API_KEY`, `OPENROUTER_BASE_URL`,
   `IMAGE_MODEL`, `ASSISTANT_MODEL`) then built-in defaults. The `.env` key
   belongs to an *endpoint*: it keeps working when the panel points a lane at

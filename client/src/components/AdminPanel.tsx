@@ -4,7 +4,15 @@ import { timeAgo } from '../lib/recents';
 import { thumbUrl } from '../lib/thumb';
 import { AreaChart, BarsChart } from './AdminCharts';
 import ImageViewer from './ImageViewer';
-import type { AdminAnalytics, AdminKeyStatus, AdminState, AdminUserActivity, Notify, User } from '../types';
+import type {
+  AdminAnalytics,
+  AdminKeyStatus,
+  AdminState,
+  AdminUserActivity,
+  LaneTestResult,
+  Notify,
+  User,
+} from '../types';
 
 interface Props {
   notify: Notify;
@@ -18,14 +26,16 @@ type LaneId = 'image' | 'chat';
 /** What an admin can type per lane. Blank = fall back to .env / defaults. */
 type LaneInput = { url: string; key: string; model: string };
 
-const KEY_LANES: Record<LaneId, { label: string; desc: string }> = {
+const KEY_LANES: Record<LaneId, { title: string; desc: string; modelExample: string }> = {
   image: {
-    label: 'Image generation lane',
-    desc: 'Pays for every generation and mobile variant. The endpoint must speak the OpenRouter Image API (POST /images) — OpenRouter itself or a compatible gateway.',
+    title: 'Image generation',
+    desc: 'Creates every image and mobile variant. Needs an endpoint that speaks the OpenRouter Image API.',
+    modelExample: 'google/gemini-nano-banana-3',
   },
   chat: {
-    label: 'Chat & designer lane',
-    desc: 'Pays for the prompt designer, auto-tagging and reference screening. Any OpenAI-compatible endpoint works (OpenRouter, or Ollama / LM Studio on your own machine). Pick a vision-capable model — tagging and screening attach images.',
+    title: 'Chat & designer',
+    desc: 'Runs the prompt designer, auto-tagging and reference screening. Any OpenAI-compatible endpoint — including Ollama or LM Studio on your own machine.',
+    modelExample: 'Pick a vision-capable model',
   },
 };
 
@@ -120,11 +130,11 @@ export default function AdminPanel({ notify, me }: Props) {
     image: { url: '', key: '', model: '' },
     chat: { url: '', key: '', model: '' },
   });
-  // Per-lane test outcome: error text and/or the model list the endpoint returned.
-  const [laneTests, setLaneTests] = useState<Record<LaneId, { error: string; models: string[] } | null>>({
-    image: null,
-    chat: null,
-  });
+  // Per-lane probe outcome: error text, the probed URL, the model list, and
+  // key validation.
+  const [laneTests, setLaneTests] = useState<
+    Record<LaneId, { error: string; url?: string; models: string[]; key?: LaneTestResult['key'] } | null>
+  >({ image: null, chat: null });
   const [testingLane, setTestingLane] = useState<LaneId | ''>('');
   // The inputs are seeded from the saved config once, then left alone.
   const seededInputs = useRef(false);
@@ -188,10 +198,10 @@ export default function AdminPanel({ notify, me }: Props) {
     const v = laneInputs[lane];
     void act(async () => {
       await api.adminSetKeys({ [lane]: { url: v.url.trim(), key: v.key.trim(), model: v.model.trim() } });
-      // Keys are write-only: blank the field after saving (the chip shows the
+      // Keys are write-only: blank the field after saving (the note shows the
       // tail). The probe result stays — its model list is still useful.
       setLaneInputs((i) => ({ ...i, [lane]: { ...i[lane], key: '' } }));
-      notify(`${KEY_LANES[lane].label} saved`);
+      notify(`${KEY_LANES[lane].title} saved`);
     });
   }
 
@@ -200,7 +210,7 @@ export default function AdminPanel({ notify, me }: Props) {
       await api.adminSetKeys({ [lane]: { url: '', key: '', model: '' } });
       setLaneInputs((i) => ({ ...i, [lane]: { url: '', key: '', model: '' } }));
       setLaneTests((t) => ({ ...t, [lane]: null }));
-      notify(`${KEY_LANES[lane].label} reset to .env / defaults`);
+      notify(`${KEY_LANES[lane].title} reset to .env / defaults`);
     });
   }
 
@@ -210,8 +220,14 @@ export default function AdminPanel({ notify, me }: Props) {
     try {
       const v = laneInputs[lane];
       const r = await api.adminTestLane(lane, { url: v.url.trim(), key: v.key.trim(), model: v.model.trim() });
-      setLaneTests((t) => ({ ...t, [lane]: { error: '', models: r.models } }));
-      notify(`Endpoint reachable — ${r.models.length} model${r.models.length === 1 ? '' : 's'} listed`);
+      setLaneTests((t) => ({ ...t, [lane]: { error: '', url: r.url, models: r.models, key: r.key } }));
+      if (r.key?.status === 'rejected') {
+        notify(`Endpoint reachable, but the key was rejected — ${r.key.message || 'unauthorized'}`, 'error');
+      } else {
+        notify(
+          `Connected${r.key?.status === 'valid' ? ' · key valid' : ''} — ${r.models.length} model${r.models.length === 1 ? '' : 's'} available`
+        );
+      }
     } catch (e) {
       setLaneTests((t) => ({ ...t, [lane]: { error: (e as Error).message, models: [] } }));
     } finally {
@@ -719,152 +735,171 @@ export default function AdminPanel({ notify, me }: Props) {
         <section className="admin-section">
           <h3 className="admin-heading">Model endpoints</h3>
           <p className="note">
-            Two lanes, two providers: point the <strong>image</strong> lane at OpenRouter (Nano Banana) and the{' '}
-            <strong>chat</strong> lane anywhere OpenAI-compatible — like Ollama or LM Studio on your own machine.
-            The flow per lane: fill in <strong>endpoint + key</strong> → <strong>Test</strong> (free probe, lists
-            the endpoint's models) → <strong>pick a model</strong> (the field autocompletes as you type) →{' '}
-            <strong>Save</strong>. Blank fields fall back to <code>.env</code>, then built-in defaults; keys are
-            stored server-side and only a masked tail is ever shown.
+            Two jobs, two providers. Point each lane wherever you like — OpenRouter, your own machine, or any
+            OpenAI-compatible server.
           </p>
-          {(Object.keys(KEY_LANES) as LaneId[]).map((lane) => {
-            const status = keyStatus?.[lane];
-            const v = laneInputs[lane];
-            const test = laneTests[lane];
-            const meta = KEY_LANES[lane];
-            const sourceLabel = (s: string) => (s === 'admin' ? 'panel' : s === 'env' ? '.env' : 'default');
-            const overridden = Boolean(status && (status.url || status.keyHint || status.model));
-            return (
-              <div className="admin-form-card" key={lane}>
-                <h4 className="admin-subheading">{meta.label}</h4>
-                <p className="note">{meta.desc}</p>
 
-                <div className="row" style={{ marginBottom: 8 }}>
-                  <span
-                    className={`chip ${status?.effective.urlSource === 'admin' ? 'accent' : ''}`}
-                    title={`Endpoint in use: ${status?.effective.url ?? '…'}`}
-                  >
-                    endpoint · {status ? sourceLabel(status.effective.urlSource) : '…'}
-                  </span>
-                  <span
-                    className={`chip ${status?.keySource ? 'accent' : status?.keyRequired ? 'danger' : ''}`}
-                    title={
-                      status?.keySource === 'admin'
-                        ? `Panel key ${status.keyHint}`
-                        : status?.keySource === 'env'
-                          ? `Falling back to OPENROUTER_API_KEY ${status.keyHint}`
-                          : status?.keyRequired
-                            ? 'No key configured — this lane cannot call out yet'
-                            : 'No key — fine for this (local) endpoint'
-                    }
-                  >
-                    key ·{' '}
-                    {status?.keySource === 'admin'
-                      ? `panel · ${status.keyHint}`
-                      : status?.keySource === 'env'
-                        ? `.env · ${status.keyHint}`
-                        : status?.keyRequired
-                          ? 'none'
-                          : 'none (optional)'}
-                  </span>
-                  <span
-                    className={`chip ${status?.effective.modelSource === 'admin' ? 'accent' : ''}`}
-                    title={`Model in use: ${status?.effective.model ?? '…'}`}
-                  >
-                    model · {status ? sourceLabel(status.effective.modelSource) : '…'}
-                  </span>
-                  {overridden && (
-                    <button
-                      className="btn btn-small btn-ghost"
-                      disabled={busy}
-                      title="Clear everything this lane overrides — back to .env / defaults"
-                      onClick={() => resetLane(lane)}
-                    >
-                      Reset lane
-                    </button>
-                  )}
-                </div>
+          <div className="lanes-grid">
+            {(Object.keys(KEY_LANES) as LaneId[]).map((lane) => {
+              const status = keyStatus?.[lane];
+              const v = laneInputs[lane];
+              const test = laneTests[lane];
+              const meta = KEY_LANES[lane];
+              // Ready = the lane can actually call out: it has a key, or it
+              // points at its own (local) endpoint where keys aren't needed.
+              const ready = Boolean(status && (status.keyHint || !status.keyRequired));
+              const overridden = Boolean(status && (status.url || status.model || status.keySource === 'admin'));
+              const dirty =
+                Boolean(status) &&
+                (v.url.trim() !== status!.url || v.model.trim() !== status!.model || v.key.trim() !== '');
+              const keyRejected = test && !test.error && test.key?.status === 'rejected';
 
-                {/* Guided flow: connect (endpoint + key) → Test → pick the
-                    model from the probe's list → Save. */}
-                <div className="lane-grid">
-                  <label className="field">
-                    <span className="field-label">1 · Endpoint URL</span>
+              return (
+                <div className="lane-card" key={lane}>
+                  <div className="lane-head">
+                    <div>
+                      <h4 className="lane-title">{meta.title}</h4>
+                      <p className="lane-desc">{meta.desc}</p>
+                    </div>
+                    <span className={`lane-status ${ready ? 'ok' : 'warn'}`} role="status">
+                      <span className="lane-dot" aria-hidden="true" />
+                      {ready ? 'Ready' : 'Needs a key'}
+                    </span>
+                  </div>
+
+                  <label className="field lane-field">
+                    <span className="field-label">Endpoint</span>
                     <input
                       type="text"
                       value={v.url}
                       onChange={(e) => patchLane(lane, 'url', e.target.value)}
                       placeholder={status?.effective.url || 'https://openrouter.ai/api/v1'}
                       autoComplete="off"
-                      aria-label={`${meta.label} endpoint URL`}
+                      aria-label={`${meta.title} endpoint URL`}
                     />
-                  </label>
-                  <label className="field">
-                    <span className="field-label">
-                      API key{status && !status.keyRequired ? ' (optional)' : ''}
+                    <span className="field-note">
+                      {status
+                        ? status.effective.urlSource === 'admin'
+                          ? 'Custom endpoint for this lane'
+                          : status.effective.urlSource === 'env'
+                            ? 'Using the endpoint from .env'
+                            : 'Using the built-in default'
+                        : '…'}
                     </span>
+                  </label>
+
+                  <label className="field lane-field">
+                    <span className="field-label">API key{status && !status.keyRequired ? ' · optional' : ''}</span>
                     <input
                       type="password"
                       value={v.key}
                       onChange={(e) => patchLane(lane, 'key', e.target.value)}
-                      placeholder={status?.keyHint ? `saved ${status.keyHint}` : 'sk-… — leave empty for local servers'}
+                      placeholder="sk-…"
                       autoComplete="new-password"
-                      aria-label={`${meta.label} API key`}
+                      aria-label={`${meta.title} API key`}
                     />
+                    <span className={`field-note ${!status?.keySource && status?.keyRequired ? 'warn' : ''}`}>
+                      {status?.keySource === 'admin'
+                        ? `Saved on this server · ${status.keyHint}`
+                        : status?.keySource === 'env'
+                          ? `Using .env · ${status.keyHint}`
+                          : status?.keyRequired
+                            ? 'Not set — this lane can’t reach its provider yet'
+                            : 'Optional — local endpoints usually skip keys'}
+                    </span>
                   </label>
+
+                  <div className="field lane-field">
+                    <span className="field-label">Model</span>
+                    <ModelAutocomplete
+                      value={v.model}
+                      onChange={(m) => patchLane(lane, 'model', m)}
+                      models={test && !test.error ? test.models : []}
+                      placeholder={status?.effective.model || meta.modelExample}
+                      ariaLabel={`${meta.title} model`}
+                    />
+                    <span className="field-note">
+                      {status
+                        ? status.effective.modelSource === 'admin'
+                          ? 'Custom model for this lane'
+                          : status.effective.modelSource === 'env'
+                            ? 'From .env'
+                            : 'Built-in default'
+                        : '…'}
+                      {test && !test.error && test.models.length > 0
+                        ? ' · suggestions live — type to filter'
+                        : ''}
+                    </span>
+                  </div>
+
+                  {test?.error && (
+                    <p className="lane-probe bad" role="alert">
+                      ✕ {test.error}
+                    </p>
+                  )}
+                  {test && !test.error && (
+                    <p className={`lane-probe ${keyRejected ? 'warn' : 'ok'}`} role="status">
+                      {keyRejected ? (
+                        <>
+                          Connected, but the key was rejected — {test.key?.message?.replace(/\.$/, '') || 'unauthorized'}.{' '}
+                          {test.url?.includes('openrouter.ai') && (
+                            <a href="https://openrouter.ai/keys" target="_blank" rel="noreferrer">
+                              Get a new one at openrouter.ai/keys
+                            </a>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          ✓ Connected
+                          {test.key?.status === 'valid' ? ' · key valid' : ''} · {test.models.length} model
+                          {test.models.length === 1 ? '' : 's'} available
+                        </>
+                      )}
+                    </p>
+                  )}
+
                   <div className="lane-actions">
                     <button
                       className="btn"
                       disabled={busy || !v.url.trim() || testingLane === lane}
                       title={
                         v.url.trim()
-                          ? 'Probe this endpoint (GET /models — free) to unlock model suggestions'
-                          : 'Fill in the endpoint URL first'
+                          ? 'Probe the endpoint and check the key (free)'
+                          : 'Fill in the endpoint first'
                       }
                       onClick={() => void testLaneConn(lane)}
                     >
-                      {testingLane === lane ? 'Testing…' : '2 · Test'}
+                      {testingLane === lane ? 'Testing…' : 'Test connection'}
                     </button>
-                  </div>
-                  <div className="field lane-model">
-                    <span className="field-label">3 · Model</span>
-                    <ModelAutocomplete
-                      value={v.model}
-                      onChange={(m) => patchLane(lane, 'model', m)}
-                      models={test && !test.error ? test.models : []}
-                      placeholder={
-                        test && !test.error
-                          ? 'Type to filter the tested models…'
-                          : `${status?.effective.model || 'e.g. google/gemini-nano-banana-3'} — Test for suggestions`
-                      }
-                      ariaLabel={`${meta.label} model`}
-                    />
-                  </div>
-                  <div className="lane-actions">
+                    <span className="lane-actions-spacer" />
+                    {overridden && (
+                      <button
+                        className="lane-reset"
+                        disabled={busy}
+                        title="Clear this lane's overrides — back to .env / defaults"
+                        onClick={() => resetLane(lane)}
+                      >
+                        Reset
+                      </button>
+                    )}
                     <button
                       className="btn btn-primary"
-                      disabled={busy || (!v.url.trim() && !v.key.trim() && !v.model.trim())}
-                      title="Save this lane"
+                      disabled={busy || !dirty}
+                      title={dirty ? 'Save this lane' : 'No changes to save'}
                       onClick={() => saveLane(lane)}
                     >
-                      4 · Save
+                      Save
                     </button>
                   </div>
                 </div>
+              );
+            })}
+          </div>
 
-                {test?.error && <p className="note" style={{ color: 'var(--danger, #e0645c)' }}>✕ {test.error}</p>}
-                {test && !test.error && (
-                  <div className="row" style={{ marginTop: 8 }}>
-                    <span
-                      className="chip accent"
-                      title="Type in the model field to filter these — suggestions update as you type"
-                    >
-                      ✓ reachable · {test.models.length} model{test.models.length === 1 ? '' : 's'} — type to filter
-                    </span>
-                  </div>
-                )}
-              </div>
-            );
-          })}
+          <p className="note lanes-foot">
+            Keys stay on this server and are never shown again — only their last four characters. Blank fields fall
+            back to <code>.env</code>, then built-in defaults.
+          </p>
         </section>
       )}
 
