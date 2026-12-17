@@ -10,19 +10,23 @@ Built to be used on your desktop **and your phone** from the same Wi-Fi network.
 - **One provider, configured in `.env`** — set `IMAGE_MODEL` and `ASSISTANT_MODEL`
   and the whole app follows. Browse image models at
   [openrouter.ai/models?output_modalities=image](https://openrouter.ai/models?output_modalities=image).
-- **Prompt designer** — a floating round button (bottom right) opens a chat
-  window beside your work: refine, expand or vary your prompt and apply
-  suggestions with one tap. Every message automatically includes your current
-  prompt, so “make it more Ansel Adams” just works — no need to resend it.
-  Attach images (✚ from your device, ▣ from your reference images, drag &
-  drop or just paste one) and ask
-  for a prompt based on what they show. Suggestions land in the editor as
-  short paragraphs (subject/scene, lighting/mood, composition/style), and
-  ✦ Variations returns three takes, each with a one-line label so the
-  differences are obvious. Replies render as
-  formatted text (bold, lists, code), and conversations are **saved per
-  account** — reopen any of them from the History button (text is kept;
-  attachments are not).
+- **Prompt Studio — composer and designer as one workspace** — the ✦ Design
+  assistant docks directly under the prompt editor: refine, expand or vary
+  your prompt and apply suggestions with one tap (**⚡ Generate**, **Replace**
+  or **Append** — the editor's prompt is always the assistant's context, so
+  “make it more Ansel Adams” just works). Every message carries your current
+  prompt automatically. Attach images (✚ from your device, ▣ from your
+  reference images, drag & drop or paste) and ask for a prompt based on what
+  they show; ✦ Improve and ✦ Variations (three labeled takes) sit right under
+  the conversation. **Generate lives in a sticky action bar** — always one tap
+  away, on desktop and above the phone nav. Away from the prompt tab, the ✦
+  button (bottom right) opens the **same conversation** as a floating window
+  with its extras (New chat, History) behind a ⋯ menu — minimize it and the
+  chat waits for you. Suggestions land as short paragraphs
+  (subject/scene, lighting/mood, composition/style); replies render as
+  formatted text (bold, lists, code). Conversations are **saved per account**
+  — the History panel searches titles and messages, previews each one and
+  reopens any of them (text is kept; attachments are not).
 - **Typed variables with autocomplete** — type `{{` in the editor to insert
   variables (text, dropdowns, multi-selects, random picks, numbers, or built-ins
   like today's date), and `@` for uploaded images. A suggestion search helps
@@ -151,9 +155,10 @@ Built to be used on your desktop **and your phone** from the same Wi-Fi network.
   lightbox has a **⧉ Wallpaper page** button for a shareable link. Private
   and flagged images stay out of the sitemap and are marked `noindex`.
 - **Phone-friendly** — responsive layout with bottom navigation, installable as a
-  PWA (Add to Home Screen). On phones the image stage and the composer scroll
-  together as one flow, and the designer's suggested prompts carry a **⚡
-  Generate** button that closes the chat and starts the generation right away.
+  PWA (Add to Home Screen). On phones the image stage, the composer and the
+  docked design assistant scroll together as one flow, the **⚡ Generate** bar
+  floats above the nav, and the assistant's suggestion buttons start the
+  generation right away.
 
 ## Requirements
 

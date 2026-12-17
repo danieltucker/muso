@@ -229,8 +229,9 @@ button.brand:focus-visible {
   flex-direction: column;
 }
 
-/* The prompt composer (editor + Generate) fills the panel so the button
-   anchors to the bottom of the first screen; everything else scrolls below. */
+/* The panel root fills the scroll area so the sticky action bar (.side-foot)
+   can rest at its bottom; the editor keeps a comfortable writing height —
+   the action bar, not editor size, anchors Generate to the first screen. */
 .side-body > div {
   flex-grow: 1;
   display: flex;
@@ -241,11 +242,11 @@ button.brand:focus-visible {
   flex-grow: 1;
   display: flex;
   flex-direction: column;
-  min-height: var(--panel-h, 420px);
 }
 
 .composer .highlight-editor {
   flex-grow: 1;
+  min-height: 200px;
 }
 
 .stage-wrap {
@@ -448,19 +449,7 @@ textarea {
   font-size: 16px;
 }
 
-/* Generate + the private/public toggle share one row; the toggle stretches
-   to the Generate button's height so it stays a big touch target. */
-.gen-row {
-  display: flex;
-  gap: 8px;
-  align-items: stretch;
-  margin-top: 12px;
-}
-.gen-row .generate-btn {
-  flex: 1;
-  width: auto;
-  margin-top: 0;
-}
+/* Privacy toggle in the sticky action bar — icon-sized, big touch target. */
 .gen-private {
   flex: none;
   min-width: 88px;
@@ -1547,6 +1536,105 @@ mark.var-highlight-unknown {
 
 /* ── Prompt designer: floating round button + chat drawer ────────────────── */
 
+/* ── Prompt Studio: docked design assistant + sticky action bar ───────────
+   The composer and the designer are one workspace: the assistant card docks
+   directly under the prompt editor, and the action bar (Clear · privacy ·
+   Generate) sticks to the bottom of the panel — always one tap away. */
+
+.assistant {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel-2);
+  margin-bottom: 20px;
+  overflow: hidden;
+}
+.assistant-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 11px 14px;
+  background: transparent;
+  border: none;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: left;
+}
+.assistant-head:hover {
+  background: color-mix(in srgb, var(--panel-3) 60%, transparent);
+}
+.assistant-title {
+  color: var(--accent);
+}
+.assistant-sub {
+  color: var(--faint);
+  font-weight: 400;
+}
+.assistant-chevron {
+  margin-left: auto;
+  color: var(--faint);
+  font-size: 11px;
+}
+/* Collapsing hides the body but keeps the chat mounted, so the conversation
+   survives until you reopen it (or start a new chat). */
+.assistant-min .assistant-body {
+  display: none;
+}
+.assistant-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-top: 1px solid var(--border);
+}
+
+/* The conversation gets its own scroll window (capped) so the editor above
+   stays in view while you iterate. */
+.assistant-body .chat-log {
+  flex: 0 1 auto;
+  margin: 0;
+  padding: 10px 12px;
+  min-height: 56px;
+  max-height: min(300px, 38vh);
+  overflow-y: auto;
+}
+
+.side-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+  margin: auto -14px -14px;
+  padding: 10px 14px;
+  background: var(--panel);
+  border-top: 1px solid var(--border);
+  box-shadow: 0 -8px 18px rgba(0, 0, 0, 0.28);
+}
+.side-foot .generate-btn {
+  flex: 1;
+  width: auto;
+  min-height: 48px;
+  font-size: 15px;
+}
+.side-foot .foot-clear {
+  flex: none;
+  padding-inline: 12px;
+  color: var(--faint);
+}
+.side-foot .foot-clear:not(:disabled):hover {
+  color: var(--danger);
+}
+.side-foot .gen-private {
+  flex: none;
+  min-width: 44px;
+}
+
+/* ── Floating design-assistant window (any tab) ───────────────────────────
+   The ✦ button opens the SAME conversation as the docked card, as a window.
+   Its extras (New chat, History) live behind the ⋯ menu to keep the chrome
+   minimal; minimizing keeps the conversation alive. */
 .chat-fab {
   position: fixed;
   right: 20px;
@@ -1574,7 +1662,7 @@ mark.var-highlight-unknown {
   transform: translateY(1px);
 }
 
-.chat-drawer {
+.chat-pop {
   position: fixed;
   z-index: 40;
   right: 16px;
@@ -1589,14 +1677,7 @@ mark.var-highlight-unknown {
   box-shadow: var(--shadow);
   overflow: hidden;
 }
-
-/* Minimizing hides the drawer but keeps it mounted, so the
-   conversation survives until you reopen it (or start a new chat). */
-.chat-drawer-hidden {
-  display: none;
-}
-
-.chat-drawer-head {
+.chat-pop-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1604,37 +1685,79 @@ mark.var-highlight-unknown {
   border-bottom: 1px solid var(--border);
   flex: none;
 }
-
-.chat-drawer-actions {
-  display: flex;
-  gap: 2px;
-}
-
-.chat-drawer-title {
+.chat-pop-title {
   font-size: 13px;
   font-weight: 600;
+  color: var(--accent);
 }
-
-.chat-drawer-close {
+.chat-pop-actions {
+  display: flex;
+  gap: 2px;
+  align-items: center;
+}
+.chat-pop-menu-wrap {
+  position: relative;
+}
+.chat-pop-icon {
   background: transparent;
   border: none;
   color: var(--faint);
-  font-size: 14px;
+  font-size: 15px;
   width: 32px;
   height: 32px;
   border-radius: 999px;
 }
-.chat-drawer-close:hover {
+.chat-pop-icon:hover {
   color: var(--text);
   background: var(--panel-2);
 }
-
-.chat-drawer .chat-log {
+.chat-pop-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 46;
+  min-width: 160px;
+  background: var(--panel-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-small);
+  box-shadow: var(--shadow);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.chat-pop-menu > button {
+  text-align: left;
+  padding: 8px 10px;
+  border: none;
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+}
+.chat-pop-menu > button:hover {
+  background: var(--panel-3);
+}
+.chat-pop .chat-log {
   flex: 1;
   margin: 0;
   padding: 12px 14px;
   overflow-y: auto;
   min-height: 0;
+}
+
+/* History rows gain a one-line preview of the conversation. */
+.designer-history-search {
+  margin-bottom: 4px;
+}
+.designer-history-preview {
+  max-width: 100%;
+  font-size: 11.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Drag & drop: the chat window highlights while image files hover it. */
@@ -2444,9 +2567,15 @@ mark.var-highlight-unknown {
 }
 
 /* align-self: center keeps the flex column from stretching the image to the
-   container width — without it a portrait image gets squashed toward square. */
+   container width — without it a portrait image gets squashed toward square.
+   width/height: auto is essential: the declared width/height attributes (for
+   CLS-free loading) act as explicit dimensions, and max-width/max-height
+   would then clamp each axis independently — squashing the aspect ratio.
+   With auto dimensions the attributes only reserve the ratio. */
 .lightbox img {
   align-self: center;
+  width: auto;
+  height: auto;
   max-width: 100%;
   max-height: 70vh;
   border-radius: var(--radius-small);
@@ -3295,12 +3424,17 @@ mark.var-highlight-unknown {
     max-height: 56vh;
   }
 
+  /* The action bar floats above the bottom nav instead of the panel edge. */
+  .side-foot {
+    bottom: calc(58px + env(safe-area-inset-bottom));
+  }
+
   .chat-fab {
     right: 16px;
     bottom: calc(74px + env(safe-area-inset-bottom));
   }
 
-  .chat-drawer {
+  .chat-pop {
     left: 8px;
     right: 8px;
     top: 60px;
@@ -3366,10 +3500,12 @@ mark.var-highlight-unknown {
   }
   .signout-btn,
   .account-close,
-  .chat-drawer-close,
   .zoom-viewer-close {
     width: 44px;
     height: 44px;
+  }
+  .assistant-head {
+    min-height: 44px;
   }
   .account-pill {
     min-height: 44px;

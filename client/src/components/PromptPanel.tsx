@@ -3,9 +3,11 @@ import { api } from '../api';
 import { buildResolution, extractMentions, extractVariables, rollRandoms, substitute } from '../template';
 import { loadRecents, timeAgo } from '../lib/recents';
 import type { RecentPrompt } from '../lib/recents';
+import type { DesignerChatApi } from '../lib/useDesignerChat';
 import HighlightEditor from './HighlightEditor';
 import ImagesPanel from './ImagesPanel';
 import OutputPanel from './OutputPanel';
+import PromptDesigner from './PromptDesigner';
 import VariablesSection, { TYPE_LABELS } from './VariablesSection';
 import type { GenParams, Notify, SavedPrompt, SourceImage, Variables } from '../types';
 
@@ -37,6 +39,8 @@ interface Props {
   params: GenParams;
   onParamsChange: (params: GenParams) => void;
   imageModel?: string;
+  /** the shared design-assistant conversation (same one the floating window shows) */
+  designer: DesignerChatApi;
 }
 
 export default function PromptPanel({
@@ -62,29 +66,16 @@ export default function PromptPanel({
   params,
   onParamsChange,
   imageModel,
+  designer,
 }: Props) {
   const [prompts, setPrompts] = useState<SavedPrompt[]>([]);
   const [saveName, setSaveName] = useState('');
   const [recents, setRecents] = useState<RecentPrompt[]>([]);
   const [varAddSignal, setVarAddSignal] = useState(0);
+  // The design assistant docks right under the editor. Collapsing keeps it
+  // mounted, so the conversation survives.
+  const [assistantOpen, setAssistantOpen] = useState(true);
   const rootRef = useRef<HTMLDivElement>(null);
-
-  // Keep the composer at least as tall as the visible panel, so Generate is
-  // anchored to the bottom of the first screen and everything else scrolls below.
-  useEffect(() => {
-    const root = rootRef.current;
-    const panel = root?.parentElement;
-    if (!root || !panel) return;
-    const update = () => {
-      const cs = getComputedStyle(panel);
-      const h = panel.clientHeight - parseFloat(cs.paddingTop || '0') - parseFloat(cs.paddingBottom || '0');
-      root.style.setProperty('--panel-h', `${Math.max(Math.round(h), 320)}px`);
-    };
-    update();
-    const ro = new ResizeObserver(update);
-    ro.observe(panel);
-    return () => ro.disconnect();
-  }, []);
 
   useEffect(() => {
     api
@@ -280,39 +271,6 @@ export default function PromptPanel({
           </p>
         )}
 
-        <div className="gen-row">
-          <button
-            className="btn btn-primary generate-btn"
-            onClick={onGenerate}
-            disabled={generating || !canGenerate}
-          >
-            {generating ? 'Generating…' : 'Generate'}
-          </button>
-          <button
-            type="button"
-            className={`btn btn-small gen-private ${genPrivate ? 'active' : ''}`}
-            onClick={onToggleGenPrivate}
-            aria-pressed={genPrivate}
-            title={
-              genPrivate
-                ? 'Private is ON — new images only show to you in the library (direct links and admins still reach them). Click for public.'
-                : 'Click to generate privately — new images only show to you in the library (direct links and admins still reach them).'
-            }
-          >
-            {genPrivate ? '🔒 Private' : '🌐 Public'}
-          </button>
-        </div>
-
-        <div className="row" style={{ marginTop: 10 }}>
-          <button
-            className="btn btn-small btn-ghost"
-            disabled={!template.trim() && !hasCurrent}
-            title="Clear the editor, hide the current image and reset the designer chat (the image stays in your library)"
-            onClick={onClearRequest}
-          >
-            ✕ Clear
-          </button>
-        </div>
         {/* The filled-in prompt is only worth showing when variables actually
             resolve to something — otherwise it duplicates the editor text. */}
         {template.trim() && resolvedPreview !== template && (
@@ -323,6 +281,27 @@ export default function PromptPanel({
             <pre className="resolved">{resolvedPreview}</pre>
           </>
         )}
+      </section>
+
+      {/* The design assistant docks right under the editor: write → think
+          together → refine, one panel. Collapsing keeps the chat mounted. */}
+      <section className={`assistant ${assistantOpen ? '' : 'assistant-min'}`}>
+        <button
+          type="button"
+          className="assistant-head"
+          onClick={() => setAssistantOpen((o) => !o)}
+          aria-expanded={assistantOpen}
+          title={assistantOpen ? 'Collapse the design assistant' : 'Open the design assistant'}
+        >
+          <span className="assistant-title">✦ Design assistant</span>
+          {!assistantOpen && <span className="assistant-sub">improve · vary · rewrite</span>}
+          <span className="assistant-chevron" aria-hidden="true">
+            {assistantOpen ? '▾' : '▸'}
+          </span>
+        </button>
+        <div className="assistant-body">
+          <PromptDesigner chat={designer} images={images} />
+        </div>
       </section>
 
       <ImagesPanel
@@ -405,6 +384,38 @@ export default function PromptPanel({
           </div>
         ))}
       </details>
+
+      {/* The action bar sticks to the bottom of the panel (and of the phone
+          screen, above the nav): Generate is always one tap away, wherever
+          the scroll is. */}
+      <div className="side-foot">
+        <button
+          type="button"
+          className="btn btn-small btn-ghost foot-clear"
+          disabled={!template.trim() && !hasCurrent}
+          title="Clear the editor, hide the current image and reset the designer chat (the image stays in your library)"
+          aria-label="Clear the workspace"
+          onClick={onClearRequest}
+        >
+          ✕
+        </button>
+        <button
+          type="button"
+          className={`btn btn-small gen-private ${genPrivate ? 'active' : ''}`}
+          onClick={onToggleGenPrivate}
+          aria-pressed={genPrivate}
+          title={
+            genPrivate
+              ? 'Private is ON — new images only show to you in the library (direct links and admins still reach them). Click for public.'
+              : 'Click to generate privately — new images only show to you in the library (direct links and admins still reach them).'
+          }
+        >
+          {genPrivate ? '🔒' : '🌐'}
+        </button>
+        <button className="btn btn-primary generate-btn" onClick={onGenerate} disabled={generating || !canGenerate}>
+          {generating ? 'Generating…' : '⚡ Generate'}
+        </button>
+      </div>
     </div>
   );
 }

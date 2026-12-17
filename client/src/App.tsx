@@ -4,6 +4,7 @@ import { applyImageMentions, buildResolution, rollRandoms, substitute } from './
 import { MAX_REFERENCE_IMAGES, ensureImageData, processImageFile, shrinkToDataUrl } from './lib/image';
 import { loadDraft, pushRecent, saveDraft } from './lib/recents';
 import { thumbUrl } from './lib/thumb';
+import { useDesignerChat } from './lib/useDesignerChat';
 import { hashParams, hashTab } from './lib/urlstate';
 import ImagesLibrary from './components/ImagesLibrary';
 import AdminPanel from './components/AdminPanel';
@@ -90,8 +91,10 @@ export default function App() {
   const [taggingIds, setTaggingIds] = useState<string[]>([]);
   const [backfill, setBackfill] = useState<{ done: number; total: number } | null>(null);
   const [recentTick, setRecentTick] = useState(0);
-  const [designerOpen, setDesignerOpen] = useState(false);
-  const [designerKey, setDesignerKey] = useState(0);
+  // The design assistant's floating window (openable from any tab; the
+  // conversation itself lives in the shared hook below).
+  const [chatPopOpen, setChatPopOpen] = useState(false);
+  const [chatPopMenuOpen, setChatPopMenuOpen] = useState(false);
   const [generating, setGenerating] = useState(false);
   // Generate-privately preference — remembered per device (localStorage).
   const [genPrivate, setGenPrivate] = useState<boolean>(() => {
@@ -421,29 +424,31 @@ export default function App() {
       .catch(() => {});
   }, [history]);
 
-  /** Applying a designed prompt (e.g. Append) always lands on the prompt page
-      so the change is visible; the window stays open for iteration. */
-  const applyDesignedPrompt = useCallback(
-    (prompt: string) => {
-      setTemplate(prompt);
-      setTab('prompt');
-      notify('Prompt updated from the designer');
-    },
-    [notify]
-  );
-
   /** The designer's primary action generates straight away: apply the prompt,
-      jump to the prompt page, close the chat window and show the stage's
-      "Generating…" state. */
+      show the stage's "Generating…" state and tuck the floating window away. */
   const generateFromDesigner = useCallback(
     (prompt: string) => {
       setTemplate(prompt);
-      setDesignerOpen(false);
       setTab('prompt');
+      setChatPopOpen(false);
       void runGenerate(prompt);
     },
     [runGenerate]
   );
+
+  /** One conversation, two homes: the docked card in the prompt panel and the
+      floating window (any tab) render the same chat — and it survives tab
+      switches, generation jumps and window toggles. */
+  const designer = useDesignerChat({
+    template,
+    setTemplate,
+    notify,
+    onGenerate: generateFromDesigner,
+    onApplied: () => {
+      setTab('prompt');
+      setChatPopOpen(false);
+    },
+  });
 
   /** Fire-and-forget analytics: views, downloads, clicks. */
   const recordImageEvent = useCallback((id: string, event: 'view' | 'download' | 'click') => {
@@ -529,9 +534,10 @@ export default function App() {
   const doClearWorkspace = useCallback(() => {
     setTemplate('');
     setCurrent(null);
-    setDesignerKey((k) => k + 1);
+    // newChat is a stable callback, so the stale-looking closure is safe.
+    designer.newChat();
     notify('Prompt, image and designer chat cleared');
-  }, [notify]);
+  }, [notify, designer]);
 
   const requestClear = useCallback(() => {
     if (skipClearConfirm) {
@@ -762,6 +768,7 @@ export default function App() {
                     params={params}
                     onParamsChange={setParams}
                     imageModel={health?.imageModel}
+                    designer={designer}
                   />
                 ) : (
                   <p className="note">Loading…</p>
@@ -822,56 +829,76 @@ export default function App() {
         </nav>
       )}
 
-      {!designerOpen && (
+      {/* The design assistant is docked in the prompt panel; everywhere else
+          this button opens the same conversation as a floating window. */}
+      {tab !== 'prompt' && !chatPopOpen && (
         <button
           className="chat-fab"
-          onClick={() => setDesignerOpen(true)}
-          title="Open prompt designer"
-          aria-label="Open prompt designer chat"
+          onClick={() => setChatPopOpen(true)}
+          title="Open the design assistant"
+          aria-label="Open the design assistant"
         >
           ✦
         </button>
       )}
 
-      <div
-        className={`chat-drawer ${designerOpen ? '' : 'chat-drawer-hidden'}`}
-        role="dialog"
-        aria-label="Prompt designer chat"
-        aria-hidden={!designerOpen}
-      >
-        <div className="chat-drawer-head">
-          <span className="chat-drawer-title">✦ Prompt designer</span>
-          <span className="chat-drawer-actions">
-            <button
-              className="chat-drawer-close"
-              onClick={() => setDesignerOpen(false)}
-              aria-label="Minimize chat"
-              title="Minimize — your conversation is kept"
-            >
-              ─
-            </button>
-            <button
-              className="chat-drawer-close"
-              onClick={() => {
-                setDesignerKey((k) => k + 1);
-                setDesignerOpen(false);
-              }}
-              aria-label="Close and end chat"
-              title="Close and end the conversation"
-            >
-              ✕
-            </button>
-          </span>
+      {chatPopOpen && (
+        <div className="chat-pop" role="dialog" aria-label="Design assistant">
+          <div className="chat-pop-head">
+            <span className="chat-pop-title">✦ Design assistant</span>
+            <span className="chat-pop-actions">
+              <span className="chat-pop-menu-wrap">
+                <button
+                  className="chat-pop-icon"
+                  onClick={() => setChatPopMenuOpen((o) => !o)}
+                  aria-expanded={chatPopMenuOpen}
+                  aria-label="Assistant options"
+                  title="Options"
+                >
+                  ⋯
+                </button>
+                {chatPopMenuOpen && (
+                  <>
+                    <div className="designer-menu-backdrop" onClick={() => setChatPopMenuOpen(false)} />
+                    <div className="chat-pop-menu" role="menu" aria-label="Assistant options">
+                      <button
+                        role="menuitem"
+                        onClick={() => {
+                          designer.newChat();
+                          setChatPopMenuOpen(false);
+                        }}
+                      >
+                        ✎ New chat
+                      </button>
+                      <button
+                        role="menuitem"
+                        onClick={() => {
+                          designer.setHistoryOpen(!designer.historyOpen);
+                          setChatPopMenuOpen(false);
+                        }}
+                      >
+                        History{designer.conversations.length > 0 ? ` (${designer.conversations.length})` : ''}
+                      </button>
+                    </div>
+                  </>
+                )}
+              </span>
+              <button
+                className="chat-pop-icon"
+                onClick={() => {
+                  setChatPopOpen(false);
+                  setChatPopMenuOpen(false);
+                }}
+                aria-label="Minimize assistant"
+                title="Minimize — your conversation is kept"
+              >
+                ─
+              </button>
+            </span>
+          </div>
+          <PromptDesigner chat={designer} images={images} hideToolbar />
         </div>
-        <PromptDesigner
-          key={designerKey}
-          template={template}
-          images={images}
-          onUsePrompt={applyDesignedPrompt}
-          onGenerate={generateFromDesigner}
-          notify={notify}
-        />
-      </div>
+      )}
 
       {bootstrapGate && (
         <AuthGate notify={notify} bootstrap signupOpen={signupOpen} onAuthed={() => window.location.reload()} />
