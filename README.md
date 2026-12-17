@@ -7,60 +7,29 @@ Built to be used on your desktop **and your phone** from the same Wi-Fi network.
 
 ## Features
 
-- **One provider, configured in `.env`** — set `IMAGE_MODEL` and `ASSISTANT_MODEL`
-  and the whole app follows. Browse image models at
-  [openrouter.ai/models?output_modalities=image](https://openrouter.ai/models?output_modalities=image).
-- **Prompt Studio — composer and designer as one workspace** — the ✦ Design
-  assistant docks directly under the prompt editor: refine, expand or vary
-  your prompt and apply suggestions with one tap (**⚡ Generate**, **Replace**
-  or **Append** — the editor's prompt is always the assistant's context, so
-  “make it more Ansel Adams” just works). Every message carries your current
-  prompt automatically. Attach images (✚ from your device, ▣ from your
-  reference images, drag & drop or paste) and ask for a prompt based on what
-  they show; ✦ Improve and ✦ Variations (three labeled takes) sit right under
-  the conversation. **Generate lives in a sticky action bar** — always one tap
-  away, on desktop and above the phone nav. Away from the prompt tab, the ✦
-  button (bottom right) opens the **same conversation** as a floating window
-  with its extras (New chat, History) behind a ⋯ menu — minimize it and the
-  chat waits for you. Suggestions land as short paragraphs
-  (subject/scene, lighting/mood, composition/style); replies render as
-  formatted text (bold, lists, code). Conversations are **saved per account**
-  — the History panel searches titles and messages, previews each one and
-  reopens any of them (text is kept; attachments are not).
-- **Typed variables with autocomplete** — type `{{` in the editor to insert
-  variables (text, dropdowns, multi-selects, random picks, numbers, or built-ins
-  like today's date), and `@` for uploaded images. A suggestion search helps
-  you get started. Your working prompt is kept in localStorage — refreshing
-  never loses it — and recently generated prompts are one tap away.
-- **The `/` menu** — type `/` for the command menu: variables, image mentions
-  and output params, plus curated fragments grouped by **Style, Time of day,
-  Camera and Mood** (golden hour, 85mm portrait, film noir, whimsical…).
-  Picking one drops the phrase in at the caret; typing after the `/` filters
-  the list.
-- **Reference images in prompts** — every uploaded image gets a mention token
-  derived from its filename (`NDS-412.jpg` → `@NDS-412`), shown in cyan and
-  distinct from yellow `{{variables}}`. Type `@` in the editor for autocomplete.
-  Write things like “take the face from @NDS-412 and …” — at generation time the
-  prompt gets a reference-image manifest so the model knows which file you mean.
-  (Legacy `{{token}}` image references still resolve.)
-- **Source images** — add up to 14 reference images (click or drag & drop)
-  right in the prompt tab; large phone photos are downscaled automatically.
-  Reference images are **stored on the server**, so their `{{tokens}}` keep
-  working across refreshes and restarts — old prompts that mention an image
-  still find it. Uploads are restricted to PNG/JPEG/WebP rasters with sane
-  pixel dimensions (bomb guard) and the 14-image cap is enforced server-side.
-  The image on the stage can be re-used as a reference with one
-  click (**Use current image**, in this section). Removing a reference from the prompt only **hides** it: the file
-  stays on the server, attributed to the IP that uploaded it, and the Admin
-  panel can restore it or delete it permanently.
-- **Prompts with variables** — write a template once; missing values are flagged
-  (gently, in amber) before you spend credits. Saved prompts carry their own
-  variable snapshot, so loading a prompt restores the values it was saved with.
-- **Prompt library** — save, load, update and delete prompt templates; stored
-  locally as JSON.
-- **Output parameters** — aspect ratio, resolution (up to 8K), quality and seed.
-  Only non-default values are sent, so any model tolerates them. Settings persist.
-  Both models (image + designer) are configured in `.env` and shown here.
+- **Chat-first — the ✦ Create button is the front door** — there is no
+  composer screen: the **Design assistant** window is where you work. Type
+  what you want and either hit **⚡ Generate** (lights up once you've typed
+  something) to make it straight away, or **Send** to chat it out with the
+  assistant — ✦ Improve and ✦ Variations (three labeled takes) refine your
+  typed prompt in place. Generated images appear **in the conversation** and
+  land in the library. The ⋯ menu holds **New chat**, **History** and
+  **Output settings** (aspect, resolution, quality, format, seed + generate
+  privately); minimizing keeps the conversation alive, and it survives tab
+  switches. Attach images the way chats do — ✚ from your device, ▣ from your
+  reference images, drag & drop or paste — they guide the assistant *and*
+  ride along as generation references. Suggestions land as short paragraphs
+  (subject/scene, lighting/mood, composition/style) with one-tap **⚡
+  Generate / Use / Add**; replies render as formatted text (bold, lists,
+  code). Conversations are **saved per account** — generations are logged
+  into them, and the History panel searches titles and messages, previews
+  each one and reopens any of them (text is kept; attachments are not).
+- **Reference images** — attach server-stored references with ▣; uploads are
+  restricted to PNG/JPEG/WebP rasters with sane pixel dimensions (bomb
+  guard). The Admin panel can restore or permanently delete them.
+- **Output parameters** — aspect ratio, resolution (up to 8K), quality and
+  seed, in the assistant's ⋯ menu → Output settings. Only non-default values
+  are sent, so any model tolerates them. Settings persist per account.
 - **Images library** — every generation lands in the Images tab: a searchable
   library with a sidebar of **categories and tags**, plus **device buttons**
   (📱 phone / 🖥 wide / 💻 narrow — the aspect-ratio families each kind of
@@ -105,17 +74,17 @@ Built to be used on your desktop **and your phone** from the same Wi-Fi network.
   behind each tile, a **512px** preview for the small grid and details list,
   and a **1280px** preview for the large grid so big tiles stay sharp on
   retina. Each tile cross-fades from the blur to its preview as it loads.
-  Full-size original bytes are only ever pulled for the lightbox, the stage
-  view, downloads and the zoom viewer — clicking an image always shows the
-  full-resolution original (with its blur loading in behind it, and no layout
-  jump while it downloads). The library keeps the newest 200 generations by
-  default; raise `MUSO_HISTORY_LIMIT` to keep more.
+  Full-size original bytes are only ever pulled for the lightbox, downloads
+  and the zoom viewer — clicking an image always shows the full-resolution
+  original (with its blur loading in behind it, and no layout jump while it
+  downloads). The library keeps the newest 200 generations by default; raise
+  `MUSO_HISTORY_LIMIT` to keep more.
 - **User accounts** — sign in with username + password, optionally with TOTP
   two-factor authentication (enrol from the account panel). **Browsing the
   image library is public** — even signed-out visitors can view, search and
   download — while generating, rating, saving and everything else account-
-  scoped requires signing in. Each account owns its prompts, variables,
-  output settings and reference images; the **image library is shared**: every
+  scoped requires signing in. Each account owns its conversations, output
+  settings and reference images; the **image library is shared**: every
   signed-in user sees, rates and saves everyone's generations (only the owner
   or an admin can delete or re-tag them). Every photo carries the uploading
   user (and IP) for attribution. On a fresh
@@ -154,11 +123,10 @@ Built to be used on your desktop **and your phone** from the same Wi-Fi network.
   absolute canonical/OG tags, and gallery images carry real alt text. The
   lightbox has a **⧉ Wallpaper page** button for a shareable link. Private
   and flagged images stay out of the sitemap and are marked `noindex`.
-- **Phone-friendly** — responsive layout with bottom navigation, installable as a
-  PWA (Add to Home Screen). On phones the image stage, the composer and the
-  docked design assistant scroll together as one flow, the **⚡ Generate** bar
-  floats above the nav, and the assistant's suggestion buttons start the
-  generation right away.
+- **Phone-friendly** — responsive layout with bottom navigation (✦ Create ·
+  Images · Admin), installable as a PWA (Add to Home Screen). The assistant
+  opens as a full-height window above the nav, and its suggestion buttons
+  start the generation right away.
 
 ## Requirements
 
@@ -250,62 +218,20 @@ keep it on your LAN/VPN (e.g. Tailscale), bind to `127.0.0.1` behind an
 authenticated reverse proxy, or use a host-level firewall. `ADMIN_KEY` only
 gates admin API access, not the main app.
 
-## Prompt variables
-
-Write a template like:
-
-```
-A product photo of {{product}} on a marble counter in {{season}},
-soft morning light, brand colors: {{brand_colors}}
-```
-
-Variables are typed and configured in the Variables panel (use the suggestion
-search or click **+ Add variable**):
-
-| Type     | Behavior                                                                  |
-| -------- | ------------------------------------------------------------------------- |
-| Text     | A free-text value you set.                                                 |
-| Dropdown | Pick one of your options (e.g. season → summer / spring / fall / winter).   |
-| Multi    | Pick any number of options — they join into the prompt.                    |
-| Random   | One option is chosen at random on **every generation** (e.g. weather).      |
-| Number   | A numeric value, optionally randomized within a min–max range.              |
-| Built-in | Computed automatically: today's date, time of day, or the current season.   |
-
-Variables appear highlighted (yellow) inside the prompt editor; missing values
-are flagged before you generate; random variables show their last-used value.
-Renaming a variable updates every `{{placeholder}}` in your prompt automatically.
-
-### Image mentions
-
-Uploaded reference images get a mention token derived from their filename
-(`NDS-412.jpg` → `@NDS-412`), highlighted in cyan and offered in the `@`
-autocomplete. Variables stay `{{…}}` in yellow — the two never collide:
-
-```
-Take the face from @NDS-412 and put it on a dog wearing {{outfit}}
-```
-
-At generation time each mention becomes “reference image N”, and a manifest
-listing the uploaded files is prepended so the model can map numbers to images.
-
-### Per-prompt variables
-
-Saving a prompt snapshots your current variable values with it. Loading a saved
-prompt restores those values (merging by name), so one template can serve
-multiple clients or styles.
-
 ## Where things are stored
 
 | Data                | Location                     |
 | ------------------- | ---------------------------- |
 | Generated images    | `server/data/generated/`     |
 | Reference images    | `server/data/references/`    |
-| Prompt library      | `server/data/prompts.json`   |
-| Variables           | `server/data/variables.json` |
+| Conversations       | `server/data/conversations.json` |
 | Output settings     | `server/data/settings.json`  |
 | Generation history  | `server/data/history.json`   |
+| API keys (admin)    | `server/data/keys.json`      |
 
 All of it is gitignored — back it up by copying the `server/data` folder.
+(Template variables and the prompt library were removed from the UI in the
+chat-first redesign; their server endpoints and data files remain, untouched.)
 
 ## Project structure
 
@@ -318,11 +244,11 @@ muso/
 │       └── store.js       # JSON-file persistence
 └── client/           # Vite + React + TypeScript SPA
     └── src/
-        ├── App.tsx              # layout, tabs, generation + auto-tagging flow
-        ├── components/          # PromptPanel (+ PromptDesigner chat,
-        │                        # VariablesSection, ImagesPanel),
-        │                        # OutputPanel, ImagesLibrary, Stage
-        └── lib/                 # image handling, localStorage recents, formatting
+        ├── App.tsx              # layout, library/admin panes, generation flow
+        ├── components/          # PromptDesigner (the chat window),
+        │                        # OutputPanel, ImagesLibrary, AdminPanel
+        └── lib/                 # chat state (useDesignerChat), image handling,
+                                 # thumbnails, markdown, formatting
 ```
 
 ## API notes
@@ -331,7 +257,7 @@ muso/
   (`POST {base}/images` with `input_references`, `aspect_ratio`, `resolution`,
   `quality`, `output_format`, `background`, `n`, `seed`) — see
   https://openrouter.ai/docs/features/image-generation
-- The prompt designer uses standard chat completions
-  (`POST {base}/chat/completions`) with the model from `ASSISTANT_MODEL`.
-- Models and key live only in `.env`; nothing sensitive is stored by the app or
-  sent to the browser.
+- The design assistant uses standard chat completions
+  (`POST {base}/chat/completions`) with the chat lane's model.
+- Keys and models live server-side (`.env` fallback, Admin → Keys lanes);
+  nothing sensitive is stored by the client or sent to the browser.

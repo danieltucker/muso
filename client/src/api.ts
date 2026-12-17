@@ -11,11 +11,8 @@ import type {
   Health,
   HistoryEntry,
   ReferenceMeta,
-  SavedPrompt,
   Settings,
   User,
-  VariableDef,
-  Variables,
 } from './types';
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -55,21 +52,6 @@ export const api = {
     /** generate privately — only you see it in the gallery */
     private?: boolean;
   }) => request<{ entry: HistoryEntry }>('/api/generate', { method: 'POST', body: JSON.stringify(body) }),
-
-  listPrompts: () => request<{ prompts: SavedPrompt[] }>('/api/prompts'),
-
-  savePrompt: (body: { name: string; template: string; notes?: string; variables?: VariableDef[] }) =>
-    request<{ prompt: SavedPrompt }>('/api/prompts', { method: 'POST', body: JSON.stringify(body) }),
-
-  updatePrompt: (id: string, patch: Partial<Pick<SavedPrompt, 'name' | 'template' | 'notes' | 'variables'>>) =>
-    request<{ prompt: SavedPrompt }>(`/api/prompts/${id}`, { method: 'PUT', body: JSON.stringify(patch) }),
-
-  deletePrompt: (id: string) => request<{ ok: boolean }>(`/api/prompts/${id}`, { method: 'DELETE' }),
-
-  getVariables: () => request<{ variables: Variables }>('/api/variables'),
-
-  putVariables: (variables: Variables) =>
-    request<{ variables: Variables }>('/api/variables', { method: 'PUT', body: JSON.stringify({ variables }) }),
 
   getSettings: () => request<{ settings: Settings }>('/api/settings'),
 
