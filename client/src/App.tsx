@@ -78,7 +78,6 @@ export default function App() {
   // The design assistant window — the app's front door. Its conversation and
   // generation flow live in the shared hook.
   const [chatOpen, setChatOpen] = useState(false);
-  const [chatMenuOpen, setChatMenuOpen] = useState(false);
   const [chatSettingsOpen, setChatSettingsOpen] = useState(false);
   // Generate-privately preference — remembered per device (localStorage).
   const [genPrivate, setGenPrivate] = useState<boolean>(() => {
@@ -253,7 +252,6 @@ export default function App() {
 
   const openChat = useCallback(() => {
     setChatOpen(true);
-    setChatMenuOpen(false);
   }, []);
 
   /** Remember the generate-privately choice for next time. */
@@ -624,58 +622,45 @@ export default function App() {
       >
           <div className="chat-pop-head">
             <span className="chat-pop-title">✦ Design assistant</span>
-            <span className="chat-pop-actions">
-              <span className="chat-pop-menu-wrap">
-                <button
-                  className="chat-pop-icon"
-                  onClick={() => setChatMenuOpen((o) => !o)}
-                  aria-expanded={chatMenuOpen}
-                  aria-label="Assistant options"
-                  title="Options"
-                >
-                  ⋯
-                </button>
-                {chatMenuOpen && (
-                  <>
-                    <div className="designer-menu-backdrop" onClick={() => setChatMenuOpen(false)} />
-                    <div className="chat-pop-menu" role="menu" aria-label="Assistant options">
-                      <button
-                        role="menuitem"
-                        onClick={() => {
-                          designer.newChat();
-                          setChatMenuOpen(false);
-                        }}
-                      >
-                        ✎ New chat
-                      </button>
-                      <button
-                        role="menuitem"
-                        onClick={() => {
-                          designer.setHistoryOpen(!designer.historyOpen);
-                          setChatMenuOpen(false);
-                        }}
-                      >
-                        History{designer.conversations.length > 0 ? ` (${designer.conversations.length})` : ''}
-                      </button>
-                      <button
-                        role="menuitem"
-                        onClick={() => {
-                          setChatSettingsOpen((o) => !o);
-                          setChatMenuOpen(false);
-                        }}
-                      >
-                        ⚙ Output settings{chatSettingsOpen ? ' ▾' : ''}
-                      </button>
-                    </div>
-                  </>
-                )}
-              </span>
+            {/* Conversation actions live by the title; window controls on the
+                right. The gear is a distinct shape from the minimize dash. */}
+            <span className="chat-pop-headgroup">
               <button
                 className="chat-pop-icon"
-                onClick={() => {
-                  setChatOpen(false);
-                  setChatMenuOpen(false);
-                }}
+                onClick={() => designer.newChat()}
+                aria-label="New chat"
+                title="New chat — the current one stays in History"
+              >
+                ✎
+              </button>
+              <button
+                className={`chat-pop-icon ${designer.historyOpen ? 'active' : ''}`}
+                onClick={() => designer.setHistoryOpen(!designer.historyOpen)}
+                aria-label="History"
+                aria-expanded={designer.historyOpen}
+                title={
+                  designer.conversations.length > 0
+                    ? `History (${designer.conversations.length})`
+                    : 'History'
+                }
+              >
+                ↺
+              </button>
+            </span>
+            <span className="chat-pop-spacer" />
+            <span className="chat-pop-actions">
+              <button
+                className={`chat-pop-icon ${chatSettingsOpen ? 'active' : ''}`}
+                onClick={() => setChatSettingsOpen((o) => !o)}
+                aria-label="Output settings"
+                aria-expanded={chatSettingsOpen}
+                title="Output settings"
+              >
+                ⚙︎
+              </button>
+              <button
+                className="chat-pop-icon"
+                onClick={() => setChatOpen(false)}
                 aria-label="Minimize assistant"
                 title="Minimize — your conversation is kept"
               >

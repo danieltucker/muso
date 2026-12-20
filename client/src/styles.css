@@ -1006,8 +1006,14 @@ select:focus {
   gap: 2px;
   align-items: center;
 }
-.chat-pop-menu-wrap {
-  position: relative;
+/* Conversation actions (new chat, history) sit by the title. */
+.chat-pop-headgroup {
+  display: flex;
+  gap: 2px;
+  align-items: center;
+}
+.chat-pop-spacer {
+  flex: 1;
 }
 .chat-pop-icon {
   background: transparent;
@@ -1022,33 +1028,10 @@ select:focus {
   color: var(--text);
   background: var(--panel-2);
 }
-.chat-pop-menu {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  z-index: 46;
-  min-width: 160px;
-  background: var(--panel-2);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-small);
-  box-shadow: var(--shadow);
-  padding: 6px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.chat-pop-menu > button {
-  text-align: left;
-  padding: 8px 10px;
-  border: none;
-  border-radius: var(--radius-small);
-  background: transparent;
-  color: var(--text);
-  font-size: 13px;
-  cursor: pointer;
-}
-.chat-pop-menu > button:hover {
-  background: var(--panel-3);
+/* Toggled-on state (history open, settings sheet open). */
+.chat-pop-icon.active {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, var(--panel-2));
 }
 .chat-pop .chat-log {
   flex: 1;
