@@ -1058,40 +1058,92 @@ select:focus {
   min-height: 0;
 }
 
-/* Output-settings sheet inside the chat window (⋯ menu → Output settings). */
+/* The window body: everything below the header. The output-settings sheet
+   overlays exactly this area — the window's full height minus the header. */
+.chat-pop-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
+/* Output settings: a full-body sheet (⋯ menu → Output settings) that slides
+   down over the chat on a distinctly lighter surface, with a prominent close.
+   It stays mounted so opening AND closing animate. */
 .chat-settings {
-  flex: none;
-  margin: 0 14px 6px;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-small);
-  background: var(--panel-2);
-  max-height: 45vh;
-  overflow-y: auto;
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel-3);
+  border-top: 1px solid var(--border-strong);
+  box-shadow: 0 -10px 24px rgba(0, 0, 0, 0.35);
+  opacity: 0;
+  transform: translateY(-12px);
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 0.18s ease,
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s 0.22s;
+}
+.chat-settings.open {
+  opacity: 1;
+  transform: none;
+  visibility: visible;
+  pointer-events: auto;
+  transition:
+    opacity 0.18s ease,
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s;
 }
 .chat-settings-head {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 8px;
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--faint);
-  font-weight: 600;
+  gap: 10px;
+  padding: 12px 14px 10px;
+  border-bottom: 1px solid var(--border);
 }
-.chat-settings-head button {
-  background: none;
-  border: none;
-  color: var(--faint);
+.chat-settings-title {
   font-size: 13px;
-  padding: 2px 6px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
 }
-.chat-settings-head button:hover {
+/* The prominent way out. */
+.chat-settings-close {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 16px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--panel-2);
   color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  transition:
+    border-color 0.15s,
+    color 0.15s,
+    background 0.15s;
+}
+.chat-settings-close:hover {
+  border-color: var(--danger);
+  color: var(--danger);
+  background: var(--panel);
+}
+.chat-settings-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 14px 16px;
 }
 .chat-settings .check {
-  margin-top: 8px;
+  margin-top: 10px;
 }
 
 /* History rows gain a one-line preview of the conversation. */

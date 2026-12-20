@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { pastedImages } from '../lib/image';
 import { renderMarkdown } from '../lib/md';
@@ -15,8 +15,6 @@ interface Props {
   references: ReferenceMeta[];
   /** the floating window's ⋯ menu owns New chat / History — hide the toolbar row */
   hideToolbar?: boolean;
-  /** output settings sheet, rendered between the log and the quick actions */
-  settingsSlot?: ReactNode;
 }
 
 /** Splits an assistant reply into text segments and prompt blocks in order,
@@ -59,7 +57,7 @@ function conversationPreview(c: DesignerConversation): string {
   return (first?.content ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
 }
 
-export default function PromptDesigner({ chat, references, hideToolbar, settingsSlot }: Props) {
+export default function PromptDesigner({ chat, references, hideToolbar }: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [histQuery, setHistQuery] = useState('');
@@ -275,8 +273,6 @@ export default function PromptDesigner({ chat, references, hideToolbar, settings
           <div className="bubble assistant muted">{chat.generating ? 'Generating…' : 'Designing…'}</div>
         )}
       </div>
-
-      {settingsSlot}
 
       {chat.attachments.length > 0 && (
         <>

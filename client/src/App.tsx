@@ -131,6 +131,14 @@ export default function App() {
     return () => clearTimeout(t);
   }, [toast]);
 
+  // Escape closes the output-settings sheet (the ✕ does the same).
+  useEffect(() => {
+    if (!chatSettingsOpen) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setChatSettingsOpen(false);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [chatSettingsOpen]);
+
   // Initial load: session + health first. The data routes require a session
   // once accounts exist, so they can only run after we know who is signed in.
   useEffect(() => {
@@ -675,24 +683,30 @@ export default function App() {
               </button>
             </span>
           </div>
-        <PromptDesigner
-          chat={designer}
-          references={references}
-          hideToolbar
-          settingsSlot={
-            chatSettingsOpen && params ? (
-              <div className="chat-settings">
-                <div className="chat-settings-head">
-                  <span>Output settings</span>
-                  <button
-                    type="button"
-                    onClick={() => setChatSettingsOpen(false)}
-                    aria-label="Close output settings"
-                    title="Close"
-                  >
-                    ✕
-                  </button>
-                </div>
+        <div className="chat-pop-body">
+          <PromptDesigner chat={designer} references={references} hideToolbar />
+
+          {/* Output settings: a full-body sheet (window height minus the
+              header) that slides in over the chat, on a distinctly lighter
+              surface, with a prominent close. */}
+          {params && (
+            <div
+              className={`chat-settings ${chatSettingsOpen ? 'open' : ''}`}
+              aria-hidden={!chatSettingsOpen}
+              aria-label="Output settings"
+            >
+              <div className="chat-settings-head">
+                <span className="chat-settings-title">Output settings</span>
+                <button
+                  type="button"
+                  className="chat-settings-close"
+                  onClick={() => setChatSettingsOpen(false)}
+                  title="Close output settings (Esc)"
+                >
+                  ✕ Close
+                </button>
+              </div>
+              <div className="chat-settings-scroll">
                 <OutputPanel
                   params={params}
                   onParamsChange={setParams}
@@ -704,9 +718,9 @@ export default function App() {
                   <span>Generate privately — new images only show to you in the library</span>
                 </label>
               </div>
-            ) : undefined
-          }
-        />
+            </div>
+          )}
+        </div>
       </div>
 
       {isMobile && (
